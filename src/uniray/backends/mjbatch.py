@@ -3,7 +3,7 @@
 This module is the only place uniray touches MuJoCo, and it does so exactly
 once per scene: it reads geom types, sizes, local poses, body ids, and static
 mesh vertex/face data out of an ``MjModel`` and freezes them into the
-backend-neutral :class:`unisim.ray_query.RayCollisionDescription` consumed by
+backend-neutral :class:`unisim.perception.ray_query.RayCollisionDescription` consumed by
 ``uniray.create_ray_caster(..., collision=...)``. The ``mujoco`` import is
 lazy and confined to this module; the hot path (``update_pose``/``trace``)
 never sees an ``MjModel`` or ``MjData``.
@@ -30,12 +30,11 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from unisim.errors import UnsupportedCapabilityError
-from unisim.optional import OptionalDependencyError
-from unisim.ray_query import (
+from unisim.errors import OptionalDependencyError, UnsupportedCapabilityError
+from unisim.perception.ray_query import (
+    GeomType,
+    MeshDescription,
     RayCollisionDescription,
-    RayGeomType,
-    RayMeshDescription,
     RaySceneDescription,
 )
 
@@ -43,14 +42,14 @@ from unisim.ray_query import (
 # contract geometry kinds. HFIELD (1) is triangulated on the cold path and
 # bound as a static MESH.
 _MJ_TO_CONTRACT_TYPES = {
-    0: RayGeomType.PLANE,
-    1: RayGeomType.MESH,
-    2: RayGeomType.SPHERE,
-    3: RayGeomType.CAPSULE,
-    4: RayGeomType.ELLIPSOID,
-    5: RayGeomType.CYLINDER,
-    6: RayGeomType.BOX,
-    7: RayGeomType.MESH,
+    0: GeomType.PLANE,
+    1: GeomType.MESH,
+    2: GeomType.SPHERE,
+    3: GeomType.CAPSULE,
+    4: GeomType.ELLIPSOID,
+    5: GeomType.CYLINDER,
+    6: GeomType.BOX,
+    7: GeomType.MESH,
 }
 _MJ_GEOM_HFIELD = 1
 _MJ_GEOM_MESH = 7
@@ -181,7 +180,7 @@ def _build_collision_description(data: _ModelSceneData) -> RayCollisionDescripti
     return RayCollisionDescription(
         scene=scene,
         meshes=tuple(
-            RayMeshDescription(
+            MeshDescription(
                 asset_id=f"mesh:{index}",
                 points=mesh.points,
                 indices=_nondegenerate_faces(mesh.points, mesh.indices),

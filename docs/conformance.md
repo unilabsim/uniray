@@ -162,48 +162,14 @@ rebind with a changed mesh, scene-only randomization, post-rebuild trace
 parity, and an amortized rebuild-every-100-traces figure) are measured by
 `benchmarks/bench_rebuild.py` and recorded in docs/benchmark-mjwarp.md.
 
-## Segmented timings
+## Runtime measurement boundary
 
-`benchmarks/bench_mjbatch.py` records pose upload (host staging + H2D copy +
-scatter kernel), geom pose + AABB update + BVH refit, the intersection
-kernel, and host readback (D2H) separately, plus end-to-end totals. Scene:
-infinite plane, static UV-sphere mesh (530 verts / 1056 faces), freejoint
-body with sphere/box/capsule/cylinder/ellipsoid. Mean of 100 iterations
-(GPU) / 50 iterations (CPU), rays pre-uploaded so the intersection column is
-kernel-only. **This caster returns results through explicit host readback;
-zero-copy throughput is not a milestone metric and is not measured.**
-
-RTX 4090 (`--device cuda:0`, warp-lang 1.17.0):
-
-| num_envs | num_rays | pose upload (ms) | pose+AABB+refit (ms) | intersection (ms) | host readback (ms) | update_pose total (ms) | trace total (ms) |
-|---|---|---|---|---|---|---|---|
-| 64 | 128 | 0.0240 | 0.0424 | 0.0429 | 0.0249 | 0.1061 | 0.2824 |
-| 256 | 512 | 0.0281 | 0.0461 | 0.0804 | 0.1130 | 0.1160 | 3.1778 |
-| 1024 | 512 | 0.0363 | 0.0450 | 0.1940 | 0.3545 | 0.1871 | 21.6006 |
-
-Hfield scene (`--scene hfield`: 33x33 elevation-grid hfield triangulated to
-~2.2k triangles + static mesh + the same primitive body; RTX 4090, 100
-iterations):
-
-| num_envs | num_rays | pose upload (ms) | pose+AABB+refit (ms) | intersection (ms) | host readback (ms) | update_pose total (ms) | trace total (ms) |
-|---|---|---|---|---|---|---|---|
-| 64 | 128 | 0.0383 | 0.0411 | 0.1304 | 0.0247 | 0.1083 | 0.3430 |
-| 256 | 512 | 0.0616 | 0.0441 | 0.3309 | 0.1112 | 0.1501 | 3.2817 |
-| 1024 | 512 | 0.0840 | 0.0630 | 1.0708 | 0.3357 | 0.1870 | 22.1494 |
-
-CPU device (`--device cpu`, 50 iterations):
-
-| num_envs | num_rays | pose upload (ms) | pose+AABB+refit (ms) | intersection (ms) | host readback (ms) | update_pose total (ms) | trace total (ms) |
-|---|---|---|---|---|---|---|---|
-| 64 | 128 | 0.0170 | 0.0369 | 0.9950 | 0.0068 | 0.0817 | 1.1818 |
-| 256 | 512 | 0.0299 | 0.0936 | 18.6863 | 0.0310 | 0.1720 | 20.8785 |
-| 1024 | 512 | 0.0771 | 0.3042 | 74.0797 | 0.1626 | 0.5105 | 94.1390 |
-
-Reading the GPU table: the intersection kernel stays sub-millisecond even at
-1024×512 rays (0.194 ms); `trace total` is dominated by host-side contract
-validation and staging of the ray batch (float64 checks, broadcast
-materialization), which is the contract-mandated input checking cost, not
-kernel time. BVH refit is essentially free at this scene size (0.04–0.05 ms).
+The current runtime is tensor-only. There is no host readback or host-side
+ray/pose update path to time. Performance acceptance uses `trace_tensor`
+end-to-end measurements and explicitly scoped native-kernel measurements;
+host-device copies and implicit synchronizations are excluded from the render
+hot path. The former host-profile segmented table has been removed rather
+than presented as a property of the current implementation.
 
 ## Rich-query tensor performance (#472)
 
@@ -246,9 +212,8 @@ and import-boundary tests always run.
 
 - float32 device math; worst observed distance error 5.2e-05 on the
   primitive sweep (tolerance 1e-4).
-- Normals are optional and split by transport (`supports_host_normal` /
-  `supports_tensor_normal`); mesh normals are geometric face normals, not
-  smooth normals.
+- Normals are optional (`supports_tensor_normal`); mesh normals are geometric
+  face normals, not smooth normals.
 - Per-frame dynamic meshes (vertex streaming without a rebuild) fail closed;
   mesh/hfield data changes require the explicit cold-path rebuild.
 - Hfield ray hits match `mj_rayHfield`'s solid model, which includes the

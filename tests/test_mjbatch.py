@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from unisim.errors import UnsupportedCapabilityError
-from unisim.ray_query import RayGeomType
+from unisim.perception.ray_query import GeomType
 
 mujoco = pytest.importorskip("mujoco", reason="mujoco is required for the mjbatch builder")
 
@@ -37,11 +37,11 @@ def test_descriptor_matches_mjmodel() -> None:
 
     assert scene.num_bodies == model.nbody
     assert scene.geom_types == (
-        RayGeomType.PLANE,
-        RayGeomType.MESH,
-        RayGeomType.MESH,
-        RayGeomType.SPHERE,
-        RayGeomType.CAPSULE,
+        GeomType.PLANE,
+        GeomType.MESH,
+        GeomType.MESH,
+        GeomType.SPHERE,
+        GeomType.CAPSULE,
     )
     np.testing.assert_array_equal(scene.geom_body_ids, model.geom_bodyid)
     np.testing.assert_allclose(scene.geom_local_pos, model.geom_pos)
@@ -88,7 +88,7 @@ def test_hfield_geom_is_triangulated_into_a_static_mesh() -> None:
     collision = build_collision_description(model)
 
     # Hfields bind as static meshes, deduplicated by (geom type, data id).
-    assert collision.scene.geom_types == (RayGeomType.MESH, RayGeomType.MESH)
+    assert collision.scene.geom_types == (GeomType.MESH, GeomType.MESH)
     np.testing.assert_array_equal(collision.geom_mesh_ids, [0, 0])
     assert len(collision.meshes) == 1
     mesh = collision.meshes[0]

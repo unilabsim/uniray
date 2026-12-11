@@ -19,7 +19,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from unisim.errors import BackendError, UnsupportedCapabilityError
-from unisim.ray_query import RayCaster, RayGeomType, RayTraceResult
+from unisim.perception.ray_query import GeomType, RayCaster, RayTraceTensorResult
+
+from ._tensor_helpers import _trace, _update_pose
 
 ms = pytest.importorskip("motrixsim", reason="motrixsim-core is required for the motrix profile")
 wp = pytest.importorskip("warp", reason="warp-lang is required to create the caster")
@@ -100,14 +102,14 @@ def test_descriptor_extraction() -> None:
 
     assert scene.num_bodies == model.num_links + 1 == 3
     assert scene.geom_types == (
-        RayGeomType.PLANE,
-        RayGeomType.MESH,  # hfield, triangulated
-        RayGeomType.SPHERE,
-        RayGeomType.BOX,
-        RayGeomType.CAPSULE,
-        RayGeomType.CYLINDER,
-        RayGeomType.ELLIPSOID,
-        RayGeomType.SPHERE,
+        GeomType.PLANE,
+        GeomType.MESH,  # hfield, triangulated
+        GeomType.SPHERE,
+        GeomType.BOX,
+        GeomType.CAPSULE,
+        GeomType.CYLINDER,
+        GeomType.ELLIPSOID,
+        GeomType.SPHERE,
     )
     # World geoms bind to body 0; link i binds to body i + 1.
     np.testing.assert_array_equal(scene.geom_body_ids, [0, 0, 1, 1, 1, 1, 1, 2])
@@ -151,15 +153,15 @@ def test_minimal_trace_through_plugin_contract() -> None:
     origins, directions = _down_rays()
     body_pos = np.array([[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]])
     body_quat = np.array([[[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]]])
-    caster.update_pose(body_pos, body_quat)
-    result = caster.trace(origins, directions, max_distance=10.0)
-    assert isinstance(result, RayTraceResult)
+    _update_pose(caster, body_pos, body_quat)
+    result = _trace(caster, origins, directions, max_distance=10.0)
+    assert isinstance(result, RayTraceTensorResult)
     np.testing.assert_allclose(result.distance[0], [0.5, 2.0, 10.0], atol=1e-5)
     assert result.hit[0].tolist() == [True, True, False]
 
     body_pos[0, 1] = [0.0, 0.0, 3.0]
-    caster.update_pose(body_pos, body_quat)
-    moved = caster.trace(origins, directions, max_distance=10.0)
+    _update_pose(caster, body_pos, body_quat)
+    moved = _trace(caster, origins, directions, max_distance=10.0)
     np.testing.assert_allclose(moved.distance[0], [2.0, 2.0, 0.5], atol=1e-5)
     caster.close()
 
@@ -185,7 +187,7 @@ def test_hfield_trace_matches_compiled_heights() -> None:
 
     caster = uniray.create_ray_caster(num_envs=1, num_rays=len(points), collision=collision)
     caster.materialize(collision.scene)
-    result = caster.trace(origins, directions, max_distance=10.0)
+    result = _trace(caster, origins, directions, max_distance=10.0)
     assert np.array(result.hit)[0].all()
     np.testing.assert_allclose(np.array(result.distance)[0], expected, atol=ATOL)
     caster.close()
@@ -204,8 +206,8 @@ def test_pose_sync_from_link_poses() -> None:
     body_pos = np.concatenate([np.zeros((1, 3)), link_poses[:, :3]])[None]
     link_quat_wxyz = link_poses[:, 3:7][:, [3, 0, 1, 2]]
     body_quat = np.concatenate([[[1.0, 0.0, 0.0, 0.0]], link_quat_wxyz])[None]
-    caster.update_pose(body_pos, body_quat)
-    result = caster.trace(origins, directions, max_distance=10.0)
+    _update_pose(caster, body_pos, body_quat)
+    result = _trace(caster, origins, directions, max_distance=10.0)
     # MotrixSim does not seed the free joint from the XML body pos, so the
     # link pose is the origin and the sphere spans z -0.5..0.5.
     np.testing.assert_allclose(result.distance[0], [1.5, 2.0, 10.0], atol=1e-5)
@@ -234,24 +236,24 @@ def test_adapter_create_ray_caster_lifecycle() -> None:
         caster.materialize(build_collision_description(model).scene)
 
     origins, directions = _down_rays()
-    result = caster.trace(origins, directions, max_distance=10.0)
+    result = _trace(caster, origins, directions, max_distance=10.0)
     # Identity body poses on a fresh caster: the sphere sits at the origin.
     np.testing.assert_allclose(result.distance[0], [1.5, 2.0, 10.0], atol=1e-5)
     caster.close()
     with pytest.raises(BackendError, match="closed"):
-        caster.trace(origins, directions, max_distance=10.0)
+        _trace(caster, origins, directions, max_distance=10.0)
 
 
 def test_rebuild_caster_from_motrix() -> None:
     model = ms.load_mjcf_str(MINI_XML)
     caster = create_ray_caster(model, num_envs=1, num_rays=3)
     origins, directions = _down_rays()
-    before = np.array(caster.trace(origins, directions, max_distance=10.0).distance, copy=True)
+    before = np.array(_trace(caster, origins, directions, max_distance=10.0).distance, copy=True)
 
     grown = ms.load_mjcf_str(MINI_XML.replace('size="0.5"', 'size="0.9"'))
     collision = rebuild_caster_from_motrix(caster, grown)
     assert caster._collision is collision
-    after = np.array(caster.trace(origins, directions, max_distance=10.0).distance, copy=True)
+    after = np.array(_trace(caster, origins, directions, max_distance=10.0).distance, copy=True)
     # Ray 0 now hits the larger sphere (radius 0.9 -> top at z=0.9).
     np.testing.assert_allclose(before[0], [1.5, 2.0, 10.0], atol=1e-5)
     np.testing.assert_allclose(after[0], [1.1, 2.0, 10.0], atol=1e-5)

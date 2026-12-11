@@ -92,9 +92,9 @@ jobs:
       - name: Install runtime dependencies
         run: |
           uv venv .package-venv
-          uv pip install --python .package-venv/bin/python numpy 'warp-lang>=1.11.0'
+          uv pip install --python .package-venv/bin/python numpy torch 'warp-lang>=1.15'
           uv pip install --python .package-venv/bin/python --no-deps --no-index \
-            --find-links .package-unisim 'unisim-core==2.3.0'
+            --find-links .package-unisim unisim-core
       - name: Install the freshly built source distribution
         run: >-
           uv pip install --python .package-venv/bin/python --reinstall --no-deps

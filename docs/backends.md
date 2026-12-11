@@ -18,7 +18,7 @@ descriptor build (`_build_collision_description`), so geom typing, plane-size
 zeroing, mesh dedup, and hfield triangulation behave identically. Each
 profile's runtime import (`mujoco` / `mujoco_warp` / `motrixsim`) is lazy and
 confined to its module; no engine types appear in the returned objects
-(plain NumPy descriptor, plain `unisim.ray_query.RayCaster`).
+(plain NumPy descriptor, plain `unisim.perception.ray_query.RayCaster`).
 All profile builders return a public geometry-only `RayCollisionDescription`.
 They are conveniences for direct engine-model access and omit adapter-emitted
 semantic tags and body ancestry. Use the backend's
@@ -69,41 +69,14 @@ of the model fields the mjwarp side sources (sizes/local poses ~3e-8), which
 the caster's own float32 device conversion absorbs. Mesh data, including the
 triangulated hfield, is bitwise identical across profiles.
 
-## Pose-sync vs backend-owned device pose (phase-1 boundary)
+## Device-resident pose boundary
 
-The NumPy `update_pose`/`trace` pair remains the tool/debug/conformance path.
-The tensor-native lifecycle (#462) adds the device profile:
-`bind_pose_layout` → `update_pose_tensor` → `trace_tensor`, with Torch/Warp
-zero-copy pose aliases, device-side pose/AABB/BVH kernels, persistent Torch
-outputs, and caller-owned stream/event ordering. See the root README for the
-supported tensor layouts. Backend tensor producers still pass only public
-tracked-body views; `MjData`, `mujoco_warp.Data`, Warp arrays, pointers, and
-streams never cross the ray-query boundary.
-
-Measured probe (`benchmarks/bench_device_pose_probe.py`, dense 13-body scene,
-RTX 4090, 100 iterations): reading `xpos`+`xquat` back from an mjwarp `Data`
-(D2H into preallocated host buffers, sync-scoped) costs
-
-| num_envs | mjw xpos+xquat D2H (ms) | uniray update_pose (ms) | D2H / update_pose |
-|---|---|---|---|
-| 64 | 0.0144 | 0.1120 | 0.13x |
-| 256 | 0.0218 | 0.1551 | 0.14x |
-| 1024 | 0.0410 | 0.3745 | 0.11x |
-
-Evaluation:
-
-- The D2H read itself is cheap (14-41 µs at 64-1024 envs) but **additive**:
-  without a device-pose contract capability, device poses must make a
-  device→host→device round trip (D2H read + full `update_pose` staging/H2D
-  on top), adding a sync point per frame for zero kernel-side benefit.
-- The real win of backend-owned device poses is skipping the host entirely,
-  which requires contract work (a pose-source / device-pose capability and
-  ADR) before any backend can expose it. That is future ADR work; the
-  phase-1 boundary is documented here so the adapter does not grow a
-  backend-private side channel.
-- Meanwhile the host path is not the bottleneck it appears: `update_pose`
-  cost is dominated by contract-mandated host validation/staging, not by the
-  H2D copy itself (see the segmented timings in docs/conformance.md).
+The only runtime lifecycle is `bind_pose_layout` → `update_pose_tensor` →
+`trace_tensor`, with Torch/Warp zero-copy pose aliases, device-side
+pose/AABB/BVH kernels, persistent Torch outputs, and caller-owned stream/event
+ordering. There is no NumPy pose-update or host-readback alternative. Backend
+producers pass public tracked-body views only; `MjData`, `mujoco_warp.Data`,
+Warp arrays, pointers, and streams never cross the ray-query boundary.
 
 ## MotrixSim profile (#301)
 
@@ -128,17 +101,26 @@ caster = create_ray_caster(model, num_envs=256, num_rays=512)  # build + bind
 
 ### Consumer pose mapping (pose-sync profile)
 
-The hot path is host pose-sync only, exactly like the other profiles —
-nothing Motrix-side runs per frame. Consumers read link poses from their
-`SceneData` and adapt them once:
+The hot path is device-resident, exactly like the other profiles — nothing
+Motrix-side runs per frame. Consumers read link poses from their `SceneData`
+and construct the full tensor pose view on the caster's device:
 
 ```python
+import torch
+from unisim import PoseTensorView
+
 data = ms.SceneData(model)
-link_poses = np.asarray(model.get_link_poses(data))   # (num_links, 7), xyz + xyzw
+link_poses = np.asarray(model.get_link_poses(data))  # (num_links, 7), xyz + xyzw
 body_pos = np.concatenate([np.zeros((1, 3)), link_poses[:, :3]])[None]
 link_quat_wxyz = link_poses[:, 3:7][:, [3, 0, 1, 2]]  # xyzw -> wxyz
 body_quat = np.concatenate([[[1.0, 0.0, 0.0, 0.0]], link_quat_wxyz])[None]
-caster.update_pose(body_pos, body_quat)               # world body = row 0
+caster.update_pose_tensor(
+    PoseTensorView(
+        collision.scene.body_names,
+        torch.as_tensor(body_pos, dtype=torch.float32, device=caster_device),
+        torch.as_tensor(body_quat, dtype=torch.float32, device=caster_device),
+    )
+)
 ```
 
 MotrixSim links are the rigid bodies; the world is not a link, so the

@@ -3,17 +3,17 @@
 The package is importable without the optional Warp and MuJoCo runtimes; they
 are imported lazily, Warp at caster creation and MuJoCo inside the cold-path
 ``uniray.backends.mjbatch`` descriptor builder. A missing runtime fails closed with
-:class:`unisim.optional.OptionalDependencyError`.
+:class:`unisim.errors.OptionalDependencyError`.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from unisim.optional import OptionalDependencyError
+from unisim.errors import OptionalDependencyError
 
 if TYPE_CHECKING:
-    from unisim.ray_query import RayCaster
+    from unisim.perception.ray_query import RayCaster
 
 __version__ = "0.1.1"
 

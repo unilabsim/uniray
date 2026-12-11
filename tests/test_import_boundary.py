@@ -93,7 +93,7 @@ def test_import_uniray_without_optional_runtimes() -> None:
 def test_caster_creation_fails_closed_without_warp() -> None:
     result = _run(
         """
-        from unisim.optional import OptionalDependencyError
+        from unisim.errors import OptionalDependencyError
 
         import uniray
 
@@ -114,7 +114,7 @@ def test_unisim_factory_discovery_fails_closed_without_warp() -> None:
     result = _run(
         """
         from unisim.factory import create_ray_caster
-        from unisim.optional import OptionalDependencyError
+        from unisim.errors import OptionalDependencyError
 
         try:
             create_ray_caster("uniray", num_envs=1, num_rays=1)
@@ -132,7 +132,7 @@ def test_unisim_factory_discovery_fails_closed_without_warp() -> None:
 def test_mjbatch_builder_fails_closed_without_mujoco() -> None:
     result = _run(
         """
-        from unisim.optional import OptionalDependencyError
+        from unisim.errors import OptionalDependencyError
 
         from uniray.backends.mjbatch import build_collision_description
 
@@ -173,7 +173,7 @@ def test_mjwarp_module_imports_and_factory_works_without_mujoco_warp() -> None:
 def test_mjwarp_builder_fails_closed_without_mujoco_warp() -> None:
     result = _run(
         """
-        from unisim.optional import OptionalDependencyError
+        from unisim.errors import OptionalDependencyError
 
         from uniray.backends.mjwarp import build_collision_description
 
@@ -217,7 +217,7 @@ def test_motrix_module_imports_and_factory_works_without_motrixsim() -> None:
 def test_motrix_builder_fails_closed_without_motrixsim() -> None:
     result = _run(
         """
-        from unisim.optional import OptionalDependencyError
+        from unisim.errors import OptionalDependencyError
 
         from uniray.backends.motrix import build_collision_description
 

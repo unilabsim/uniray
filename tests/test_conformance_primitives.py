@@ -9,13 +9,17 @@ surfaces at equal distance along the ray).
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
+
+from ._tensor_helpers import _trace, _update_pose
 
 mujoco = pytest.importorskip("mujoco", reason="mujoco is required for the conformance sweep")
 wp = pytest.importorskip("warp", reason="warp-lang is required for the conformance sweep")
 
-from unisim.ray_query import RayTraceOutputs  # noqa: E402
+from unisim.perception.ray_query import RayTraceOutputs  # noqa: E402
 
 import uniray  # noqa: E402
 from uniray.backends.mjbatch import build_collision_description  # noqa: E402
@@ -192,19 +196,45 @@ def test_primitive_sweep_matches_mj_ray_over_random_poses() -> None:
                 data.qpos[:3] = rng.uniform([-0.8, -0.8, 0.6], [0.8, 0.8, 1.8])
                 data.qpos[3:7] = _random_quaternion(rng)
                 mujoco.mj_forward(model, data)
-                caster.update_pose(data.xpos[None], data.xquat[None], env_ids=[env_id])
+                _update_pose(
+                    caster,
+                    np.tile(data.xpos[None], (2, 1, 1)),
+                    np.tile(data.xquat[None], (2, 1, 1)),
+                )
                 cpu_distances, cpu_geom_ids = _cpu_reference(
                     model, data, origins, directions, max_distance=10.0, plane_geom_ids=(0,)
                 )
                 cpu_normals = _native_normals_for_hits(
                     model, data, origins, directions, cpu_distances, cpu_geom_ids
                 )
-                result = caster.trace(
+                result = _trace(caster,
                     origins,
                     directions,
                     max_distance=10.0,
-                    env_ids=[env_id],
                     outputs=RayTraceOutputs(geom_id=True, normal=True),
+                )
+                result = dataclasses.replace(
+                    result,
+                    distance=result.distance[env_id : env_id + 1],
+                    hit=result.hit[env_id : env_id + 1],
+                    hit_point=(
+                        result.hit_point[env_id : env_id + 1]
+                        if result.hit_point is not None
+                        else None
+                    ),
+                    normal=(
+                        result.normal[env_id : env_id + 1] if result.normal is not None else None
+                    ),
+                    geom_id=(
+                        result.geom_id[env_id : env_id + 1]
+                        if result.geom_id is not None
+                        else None
+                    ),
+                    body_id=(
+                        result.body_id[env_id : env_id + 1]
+                        if result.body_id is not None
+                        else None
+                    ),
                 )
                 _assert_matches_cpu(result, cpu_distances[None], cpu_geom_ids[None], 10.0)
                 cpu_hit = cpu_distances >= 0.0
@@ -224,7 +254,7 @@ def test_capsule_cylinder_rotated_axis_matches_cpu_2000_rays() -> None:
     caster = uniray.create_ray_caster(num_envs=1, num_rays=2000, collision=collision)
     caster.materialize(collision.scene)
     try:
-        caster.update_pose(data.xpos[None], data.xquat[None])
+        _update_pose(caster, data.xpos[None], data.xquat[None])
         rng = np.random.default_rng(0)
         theta = rng.uniform(0, np.pi, 2000)
         phi = rng.uniform(-np.pi / 2, np.pi / 2, 2000)
@@ -235,7 +265,7 @@ def test_capsule_cylinder_rotated_axis_matches_cpu_2000_rays() -> None:
         cpu_distances, cpu_geom_ids, cpu_normals = _mj_ray_all_with_normals(
             model, data, origins, directions
         )
-        result = caster.trace(
+        result = _trace(caster,
             origins,
             directions,
             max_distance=100.0,

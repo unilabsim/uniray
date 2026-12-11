@@ -30,18 +30,16 @@ from typing import Any
 import numpy as np
 import warp as wp
 from unisim.errors import BackendError, UnsupportedCapabilityError
-from unisim.ray_query import (
+from unisim.perception.ray_query import (
+    GeomType,
+    PoseTensorView,
     RayCaster,
     RayCasterCapabilities,
     RayCollisionDescription,
-    RayGeometryState,
     RayGeometryTensorView,
-    RayGeomType,
-    RayPoseTensorView,
     RaySceneDescription,
     RayTraceFilter,
     RayTraceOutputs,
-    RayTraceResult,
     RayTraceTensorResult,
 )
 
@@ -52,7 +50,6 @@ from .kernels import (
     trace_rays_batch_bvh_kernel,
     update_aabbs_batch_kernel,
     write_body_poses_from_tensors_kernel,
-    write_body_poses_kernel,
     write_env_map_and_validate_ids_kernel,
     write_geometry_kernel,
     write_tensor_trace_outputs_kernel,
@@ -63,21 +60,21 @@ from .kernels import (
 # MuJoCo-LiDAR kernels (0=plane, 2=sphere, 3=capsule, 4=ellipsoid, 5=cylinder,
 # 6=box, 7=mesh).
 _KERNEL_GEOM_TYPES = {
-    RayGeomType.PLANE: 0,
-    RayGeomType.SPHERE: 2,
-    RayGeomType.CAPSULE: 3,
-    RayGeomType.ELLIPSOID: 4,
-    RayGeomType.CYLINDER: 5,
-    RayGeomType.BOX: 6,
-    RayGeomType.MESH: 7,
+    GeomType.PLANE: 0,
+    GeomType.SPHERE: 2,
+    GeomType.CAPSULE: 3,
+    GeomType.ELLIPSOID: 4,
+    GeomType.CYLINDER: 5,
+    GeomType.BOX: 6,
+    GeomType.MESH: 7,
 }
 
 _POSITIVE_SIZE_DIMS = {
-    RayGeomType.SPHERE: (0,),
-    RayGeomType.BOX: (0, 1, 2),
-    RayGeomType.CYLINDER: (0, 1),
-    RayGeomType.CAPSULE: (0, 1),
-    RayGeomType.ELLIPSOID: (0, 1, 2),
+    GeomType.SPHERE: (0,),
+    GeomType.BOX: (0, 1, 2),
+    GeomType.CYLINDER: (0, 1),
+    GeomType.CAPSULE: (0, 1),
+    GeomType.ELLIPSOID: (0, 1, 2),
 }
 
 # Warp quaternions are stored (x, y, z, w); the contract uses wxyz.
@@ -142,15 +139,12 @@ def _has_non_overlapping_strides(shape: tuple[int, ...], strides: tuple[int, ...
 
 
 class WarpRayCaster(RayCaster):
-    """Batched Warp ray caster with NumPy and Torch-native query profiles."""
+    """Batched Warp ray caster with a device-resident Torch query profile."""
 
     caster_type = "uniray"
 
     _ray_capabilities = RayCasterCapabilities(
-        supports_pose_sync=True,
-        supports_geometry_sync=True,
         supports_per_env_rays=True,
-        supports_host_readback=True,
         supports_device_output=True,
         supports_tensor_pose_sync=True,
         supports_tensor_geometry_sync=True,
@@ -158,7 +152,6 @@ class WarpRayCaster(RayCaster):
         torch_devices=("cpu", "cuda"),
         stream_event_ownership="caller",
         supports_hit_point=True,
-        supports_host_normal=True,
         supports_tensor_normal=True,
         supports_geom_id=True,
         supports_body_id=True,
@@ -216,43 +209,6 @@ class WarpRayCaster(RayCaster):
         self._empty3d_float32 = wp.zeros((0, 0, 0), dtype=wp.float32, device=self._device)
         self._empty2d_int32 = wp.zeros((0, 0), dtype=wp.int32, device=self._device)
 
-        # Persistent ray staging and result buffers (fixed batch shape).
-        self._ray_origins_host = np.zeros((num_envs, num_rays, 3), dtype=np.float32)
-        self._ray_directions_host = np.zeros((num_envs, num_rays, 3), dtype=np.float32)
-        self._env_map_host = np.zeros(num_envs, dtype=np.int32)
-        self._ray_origins_host_wp = wp.array(
-            self._ray_origins_host, dtype=wp.vec3, device="cpu", copy=False
-        )
-        self._ray_directions_host_wp = wp.array(
-            self._ray_directions_host, dtype=wp.vec3, device="cpu", copy=False
-        )
-        self._env_map_host_wp = wp.array(
-            self._env_map_host, dtype=wp.int32, device="cpu", copy=False
-        )
-        self._ray_origins_dev = wp.zeros((num_envs, num_rays), dtype=wp.vec3, device=self._device)
-        self._ray_directions_dev = wp.zeros(
-            (num_envs, num_rays), dtype=wp.vec3, device=self._device
-        )
-        self._env_map_dev = wp.zeros(num_envs, dtype=wp.int32, device=self._device)
-        self._distances_dev = wp.zeros((num_envs, num_rays), dtype=wp.float32, device=self._device)
-        self._hits_dev = wp.zeros((num_envs, num_rays), dtype=wp.bool, device=self._device)
-        self._hit_geoms_dev = wp.zeros((num_envs, num_rays), dtype=wp.int32, device=self._device)
-        self._distances_host = np.zeros((num_envs, num_rays), dtype=np.float32)
-        self._hits_host = np.zeros((num_envs, num_rays), dtype=np.bool_)
-        self._hit_geoms_host = np.zeros((num_envs, num_rays), dtype=np.int32)
-        self._normals_dev = wp.zeros((num_envs, num_rays, 3), dtype=wp.float32, device=self._device)
-        self._normals_host = np.zeros((num_envs, num_rays, 3), dtype=np.float32)
-        self._normals_host_wp = wp.array(
-            self._normals_host, dtype=wp.float32, device="cpu", copy=False
-        )
-        self._distances_host_wp = wp.array(
-            self._distances_host, dtype=wp.float32, device="cpu", copy=False
-        )
-        self._hits_host_wp = wp.array(self._hits_host, dtype=wp.bool, device="cpu", copy=False)
-        self._hit_geoms_host_wp = wp.array(
-            self._hit_geoms_host, dtype=wp.int32, device="cpu", copy=False
-        )
-
         # Scene-dependent state, allocated by materialize().
         self._num_bodies = 0
         self._num_geoms = 0
@@ -274,12 +230,6 @@ class WarpRayCaster(RayCaster):
         self._aabb_uppers_dev: wp.array | None = None
         self._bvh: wp.Bvh | None = None
         self._device_obj = wp.get_device(self._device)
-        self._pose_pos_host: np.ndarray | None = None
-        self._pose_quat_host: np.ndarray | None = None
-        self._pose_pos_host_wp: wp.array | None = None
-        self._pose_quat_host_wp: wp.array | None = None
-        self._pose_pos_dev: wp.array | None = None
-        self._pose_quat_dev: wp.array | None = None
         self._meshes: list[wp.Mesh] = []
 
     @property
@@ -349,7 +299,7 @@ class WarpRayCaster(RayCaster):
         self, scene: RaySceneDescription, collision: RayCollisionDescription | None
     ) -> None:
         """(Re)allocate all scene-dependent state; cold path only."""
-        if RayGeomType.MESH in scene.geom_types and collision is None:
+        if GeomType.MESH in scene.geom_types and collision is None:
             raise UnsupportedCapabilityError(
                 "uniray mesh support requires a public RayCollisionDescription "
                 "passed as "
@@ -465,16 +415,6 @@ class WarpRayCaster(RayCaster):
         self._geom_xpos_dev = wp.zeros((num_envs, num_geoms), dtype=wp.vec3, device=device)
         self._geom_xmat_dev = wp.zeros((num_envs, num_geoms, 9), dtype=wp.float32, device=device)
 
-        self._pose_pos_host = np.zeros((num_envs, num_bodies, 3), dtype=np.float32)
-        self._pose_quat_host = np.zeros((num_envs, num_bodies, 4), dtype=np.float32)
-        self._pose_pos_host_wp = wp.array(
-            self._pose_pos_host, dtype=wp.vec3, device="cpu", copy=False
-        )
-        self._pose_quat_host_wp = wp.array(
-            self._pose_quat_host, dtype=wp.quat, device="cpu", copy=False
-        )
-        self._pose_pos_dev = wp.zeros((num_envs, num_bodies), dtype=wp.vec3, device=device)
-        self._pose_quat_dev = wp.zeros((num_envs, num_bodies), dtype=wp.quat, device=device)
 
         if num_geoms > 0:
             self._aabb_lowers_dev = wp.zeros(num_envs * num_geoms, dtype=wp.vec3, device=device)
@@ -484,86 +424,8 @@ class WarpRayCaster(RayCaster):
             self._bvh = wp.Bvh(self._aabb_lowers_dev, self._aabb_uppers_dev, groups=groups_dev)
             # Bind the identity poses the contract specifies for a freshly
             # materialized scene, then build the BVH once.
-            self._refresh_poses(np.arange(num_envs, dtype=np.intp))
+            self._refresh_tensor_poses_all_rows()
             self._bvh.rebuild()
-
-    def update_pose(
-        self,
-        body_pos: np.ndarray,
-        body_quat: np.ndarray,
-        env_ids: Sequence[int] | np.ndarray | None = None,
-    ) -> None:
-        self._require_open()
-        scene = self._require_materialized()
-        rows = self._resolve_selected_rows(env_ids)
-        pos = np.asarray(body_pos, dtype=np.float64)
-        quat = np.asarray(body_quat, dtype=np.float64)
-        for name, value in (("body_pos", pos), ("body_quat", quat)):
-            expected = (rows.size, scene.num_bodies, 3 if name == "body_pos" else 4)
-            if value.shape != expected:
-                raise ValueError(f"{name} must have shape {expected}, got {value.shape}")
-            if not np.isfinite(value).all():
-                raise ValueError(f"{name} must be finite")
-        if not np.allclose(np.linalg.norm(quat, axis=-1), 1.0, rtol=1e-5, atol=1e-6):
-            raise ValueError("body_quat requires unit wxyz quaternions")
-        if rows.size == 0:
-            return
-        assert self._pose_pos_host is not None and self._pose_quat_host is not None
-        self._pose_pos_host[: rows.size] = pos.astype(np.float32)
-        self._pose_quat_host[: rows.size] = quat[..., _WXYZ_TO_XYZW].astype(np.float32)
-        wp.copy(self._pose_pos_dev, self._pose_pos_host_wp)
-        wp.copy(self._pose_quat_dev, self._pose_quat_host_wp)
-        wp.launch(
-            write_body_poses_kernel,
-            dim=(rows.size, self._num_bodies),
-            inputs=[
-                self._env_map_for(rows),
-                self._pose_pos_dev,
-                self._pose_quat_dev,
-                self._body_xpos_dev,
-                self._body_xquat_dev,
-            ],
-            device=self._device,
-        )
-        self._refresh_poses(rows)
-        if self._bvh is not None:
-            self._bvh.refit()
-
-    def update_geometry(
-        self,
-        geometry: RayGeometryState,
-        env_ids: Sequence[int] | np.ndarray | None = None,
-    ) -> None:
-        """Write per-row sizes, local frames, masks, and mesh selections."""
-        self._require_open()
-        self._require_materialized()
-        rows = self._resolve_selected_rows(env_ids)
-        self._validate_geometry_state(geometry)
-        if not rows.size or not self._num_geoms:
-            return
-        sources = self._geometry_wp_arrays(
-            sizes=geometry.geom_sizes[rows],
-            local_pos=geometry.geom_local_pos[rows],
-            local_quat=geometry.geom_local_quat[rows],
-            enabled=geometry.geom_enabled[rows],
-            mesh_ids=geometry.geom_mesh_ids[rows],
-        )
-        wp.launch(
-            write_geometry_kernel,
-            dim=(rows.size, self._num_geoms),
-            inputs=[
-                self._env_map_for(rows),
-                *sources,
-                self._geom_sizes_dev,
-                self._geom_local_pos_dev,
-                self._geom_local_quat_dev,
-                self._geom_enabled_dev,
-                self._geom_mesh_ids_dev,
-            ],
-            device=self._device,
-        )
-        self._refresh_poses(rows)
-        self._refit_bvh()
 
     def bind_pose_layout(self, body_names: Sequence[str]) -> None:
         """Bind the exact public dynamic-body order on the cold path."""
@@ -587,15 +449,15 @@ class WarpRayCaster(RayCaster):
         caster_device = "cpu" if self._device_obj.is_cpu else f"cuda:{self._device_obj.ordinal}"
         self._tensor_pose_device = caster_device
 
-    def update_pose_tensor(self, pose: RayPoseTensorView) -> None:
+    def update_pose_tensor(self, pose: PoseTensorView) -> None:
         """Alias a full-batch caller-owned Torch pose view without copying."""
         import torch
 
         self._require_open()
         scene = self._require_materialized()
         layout = self._require_tensor_layout()
-        if not isinstance(pose, RayPoseTensorView):
-            raise TypeError("pose must be a RayPoseTensorView")
+        if not isinstance(pose, PoseTensorView):
+            raise TypeError("pose must be a PoseTensorView")
         if pose.body_names != layout:
             raise ValueError(
                 f"ray tensor pose body order {pose.body_names} does not match bound layout {layout}"
@@ -718,96 +580,6 @@ class WarpRayCaster(RayCaster):
             self._refit_bvh()
         self._tensor_geometry = values
 
-    def trace(
-        self,
-        ray_origins: np.ndarray,
-        ray_directions: np.ndarray,
-        max_distance: float,
-        env_ids: Sequence[int] | np.ndarray | None = None,
-        outputs: RayTraceOutputs | None = None,
-        *,
-        min_distance: float = 0.0,
-        ray_filter: RayTraceFilter | None = None,
-    ) -> RayTraceResult:
-        self._require_open()
-        scene = self._require_materialized()
-        request = self._check_trace_outputs(outputs)
-        rows = self._resolve_selected_rows(env_ids)
-        limit = self._resolve_max_distance(max_distance)
-        minimum = self._check_trace_query(max_distance, min_distance, ray_filter)
-        origins, directions = self._resolve_ray_batch(ray_origins, ray_directions, rows.size)
-        geom_filter = self._geom_filter_array(ray_filter)
-
-        count = rows.size
-        if count and self._num_geoms:
-            self._ray_origins_host[:count] = origins.astype(np.float32)
-            self._ray_directions_host[:count] = directions.astype(np.float32)
-            wp.copy(self._ray_origins_dev, self._ray_origins_host_wp)
-            wp.copy(self._ray_directions_dev, self._ray_directions_host_wp)
-            assert self._bvh is not None
-            wp.launch(
-                trace_rays_batch_bvh_kernel,
-                dim=(count, self._num_rays),
-                inputs=[
-                    self._bvh.id,
-                    self._geom_types_dev,
-                    self._geom_sizes_dev,
-                    self._geom_mesh_ids_dev,
-                    self._mesh_ids_dev,
-                    self._geom_enabled_dev,
-                    self._geom_xpos_dev,
-                    self._geom_xmat_dev,
-                    geom_filter,
-                    self._env_map_for(rows),
-                    self._ray_origins_dev,
-                    self._ray_directions_dev,
-                    float(limit),
-                    float(minimum),
-                    self._distances_dev,
-                    self._hits_dev,
-                    self._hit_geoms_dev,
-                    self._normals_dev,
-                    int(request.normal),
-                ],
-                device=self._device,
-            )
-            wp.copy(self._distances_host_wp, self._distances_dev)
-            wp.copy(self._hits_host_wp, self._hits_dev)
-            wp.copy(self._hit_geoms_host_wp, self._hit_geoms_dev)
-            if request.normal:
-                wp.copy(self._normals_host_wp, self._normals_dev)
-            wp.synchronize_device(self._device)
-            distance = self._distances_host[:count]
-            hit = self._hits_host[:count]
-            geom_id = self._hit_geoms_host[:count]
-            normal = self._normals_host[:count].copy() if request.normal else None
-        else:
-            distance = np.full((count, self._num_rays), limit, dtype=np.float32)
-            hit = np.zeros((count, self._num_rays), dtype=np.bool_)
-            geom_id = np.full((count, self._num_rays), -1, dtype=np.int32)
-            if request.normal:
-                normal = np.zeros((count, self._num_rays, 3), dtype=np.float32)
-            else:
-                normal = None
-
-        hit_point = None
-        body_id = None
-        if request.hit_point:
-            hit_point = origins + distance.astype(np.float64)[..., None] * directions
-        if request.body_id:
-            if scene.num_geoms:
-                body_id = np.where(hit, scene.geom_body_ids[np.maximum(geom_id, 0)], -1)
-            else:
-                body_id = np.full((count, self._num_rays), -1, dtype=np.int32)
-        return RayTraceResult(
-            distance=distance,
-            hit=hit,
-            hit_point=hit_point,
-            geom_id=geom_id if request.geom_id else None,
-            body_id=body_id,
-            normal=normal,
-        )
-
     def trace_tensor(
         self,
         ray_origins: Any,
@@ -825,7 +597,7 @@ class WarpRayCaster(RayCaster):
         self._require_open()
         self._require_materialized()
         self._require_tensor_layout()
-        request = self._check_trace_outputs(outputs, tensor=True)
+        request = self._check_trace_outputs(outputs)
         minimum = self._check_trace_query(max_distance, min_distance, ray_filter)
         limit = self._resolve_max_distance(max_distance)
         device = self._required_tensor_device()
@@ -844,8 +616,12 @@ class WarpRayCaster(RayCaster):
         )
         with _torch_caller_stream_scope(torch, device, self._device_obj):
             geom_filter = self._geom_filter_array(ray_filter)
-            origins_wp = wp.from_torch(origins, dtype=wp.vec3)
-            directions_wp = wp.from_torch(directions, dtype=wp.vec3)
+            if rows.shape[0]:
+                origins_wp = wp.from_torch(origins, dtype=wp.vec3)
+                directions_wp = wp.from_torch(directions, dtype=wp.vec3)
+            else:
+                origins_wp = self._empty3d_float32
+                directions_wp = self._empty3d_float32
             rows_wp = _torch_int64_view(rows)
             distances_wp = wp.from_torch(result.distance, dtype=wp.float32)
             hits_wp = wp.from_torch(result.hit, dtype=wp.bool)
@@ -888,7 +664,7 @@ class WarpRayCaster(RayCaster):
                         rows_wp,
                         self._num_envs,
                         self._env_id_seen,
-                        self._env_map_dev,
+                        self._all_env_map_dev,
                         self._env_id_error,
                     ],
                     device=self._device,
@@ -957,7 +733,7 @@ class WarpRayCaster(RayCaster):
                         self._geom_xpos_dev,
                         self._geom_xmat_dev,
                         geom_filter,
-                        self._env_map_dev,
+                        self._all_env_map_dev,
                         origins_wp,
                         directions_wp,
                         float(limit),
@@ -1025,33 +801,6 @@ class WarpRayCaster(RayCaster):
         self._tensor_results.clear()
         self._tensor_hit_geoms = None
 
-    def _env_map_for(self, rows: np.ndarray) -> wp.array:
-        self._env_map_host[: rows.size] = rows.astype(np.int32)
-        wp.copy(self._env_map_dev, self._env_map_host_wp)
-        return self._env_map_dev
-
-    def _refresh_poses(self, rows: np.ndarray) -> None:
-        """Recompute geom world poses for the selected rows on device."""
-        if not rows.size or not self._num_geoms:
-            return
-        env_map = self._env_map_for(rows)
-        wp.launch(
-            compute_geom_poses_kernel,
-            dim=(rows.size, self._num_geoms),
-            inputs=[
-                env_map,
-                self._geom_body_ids_dev,
-                self._geom_local_pos_dev,
-                self._geom_local_quat_dev,
-                self._body_xpos_dev,
-                self._body_xquat_dev,
-                self._geom_xpos_dev,
-                self._geom_xmat_dev,
-            ],
-            device=self._device,
-        )
-        self._launch_update_aabbs(rows)
-
     def _refresh_tensor_poses_all_rows(self) -> None:
         """Refresh every tensor-path pose without a host-to-device row map."""
         if not self._num_geoms:
@@ -1071,7 +820,7 @@ class WarpRayCaster(RayCaster):
             ],
             device=self._device,
         )
-        self._launch_update_aabbs(np.arange(self._num_envs, dtype=np.intp))
+        self._launch_update_aabbs()
 
     def _refit_bvh(self) -> None:
         """Refit the BVH after an already-enqueued pose/AABB update."""
@@ -1182,7 +931,7 @@ class WarpRayCaster(RayCaster):
         )
         shape = tuple(value.shape)
         strides = tuple(value.stride())
-        if any(stride <= 0 for stride in strides):
+        if any(stride <= 0 for extent, stride in zip(shape, strides) if extent > 1):
             raise ValueError(
                 f"ray tensor {name} must have positive non-overlapping strides, "
                 f"got shape {shape} with strides {strides}"
@@ -1273,14 +1022,13 @@ class WarpRayCaster(RayCaster):
             self._tensor_results[key] = result
         return result
 
-    def _launch_update_aabbs(self, rows: np.ndarray) -> None:
+    def _launch_update_aabbs(self) -> None:
         """Launch the AABB refresh after pose kernels are already enqueued."""
-        if not rows.size or not self._num_geoms:
+        if not self._num_geoms:
             return
-        assert self._env_map_dev is not None
         wp.launch(
             update_aabbs_batch_kernel,
-            dim=(rows.size, self._num_geoms),
+            dim=(self._num_envs, self._num_geoms),
             inputs=[
                 self._geom_types_dev,
                 self._geom_sizes_dev,
@@ -1290,7 +1038,7 @@ class WarpRayCaster(RayCaster):
                 self._geom_enabled_dev,
                 self._geom_xpos_dev,
                 self._geom_xmat_dev,
-                self._env_map_dev,
+                self._all_env_map_dev,
                 self._aabb_lowers_dev,
                 self._aabb_uppers_dev,
             ],
@@ -1339,15 +1087,6 @@ class WarpRayCaster(RayCaster):
         self._filter_masks[ray_filter] = result
         return result
 
-    def _validate_geometry_state(self, geometry: RayGeometryState) -> None:
-        collision = self._collision
-        if collision is None:
-            raise BackendError("uniray dynamic geometry requires a collision descriptor")
-        if geometry.num_envs != self._num_envs or geometry.geom_names != tuple(
-            collision.geom_names
-        ):
-            raise ValueError("geometry state must match the materialized environment and geom axes")
-
     def _geometry_wp_arrays(
         self,
         *,
@@ -1357,14 +1096,6 @@ class WarpRayCaster(RayCaster):
         enabled: Any,
         mesh_ids: Any,
     ) -> tuple[wp.array, wp.array, wp.array, wp.array, wp.array]:
-        if isinstance(sizes, np.ndarray):
-            return (
-                wp.array(np.ascontiguousarray(sizes), dtype=wp.vec3, device=self._device),
-                wp.array(np.ascontiguousarray(local_pos), dtype=wp.vec3, device=self._device),
-                wp.array(np.ascontiguousarray(local_quat), dtype=wp.vec4, device=self._device),
-                wp.array(np.ascontiguousarray(enabled), dtype=wp.bool, device=self._device),
-                wp.array(np.ascontiguousarray(mesh_ids), dtype=wp.int32, device=self._device),
-            )
         return (
             wp.from_torch(sizes, dtype=wp.vec3),
             wp.from_torch(local_pos, dtype=wp.vec3),

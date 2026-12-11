@@ -13,7 +13,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from unisim.errors import BackendError, UnsupportedCapabilityError
-from unisim.ray_query import RayCaster, RayGeomType, RayTraceOutputs, RayTraceResult
+from unisim.perception.ray_query import GeomType, RayCaster, RayTraceOutputs, RayTraceTensorResult
+
+from ._tensor_helpers import _trace, _update_pose
 
 mujoco = pytest.importorskip("mujoco", reason="mujoco is required to compile the test models")
 mjw = pytest.importorskip("mujoco_warp", reason="mujoco-warp is required for the mjwarp profile")
@@ -115,12 +117,12 @@ def test_descriptor_matches_mjbatch_profile() -> None:
     assert scene.num_bodies == ref_scene.num_bodies
     assert scene.geom_types == ref_scene.geom_types
     assert scene.geom_types == (
-        RayGeomType.PLANE,
-        RayGeomType.MESH,
-        RayGeomType.MESH,
-        RayGeomType.MESH,
-        RayGeomType.SPHERE,
-        RayGeomType.CAPSULE,
+        GeomType.PLANE,
+        GeomType.MESH,
+        GeomType.MESH,
+        GeomType.MESH,
+        GeomType.SPHERE,
+        GeomType.CAPSULE,
     )
     np.testing.assert_array_equal(scene.geom_body_ids, ref_scene.geom_body_ids)
     # The mjwarp profile sources float32 model fields (mjbatch reads float64),
@@ -152,15 +154,15 @@ def test_minimal_trace_through_plugin_contract() -> None:
     # its XML pose (z=1, sphere spans 0.5..1.5) before the first trace.
     body_pos = np.array([[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]])
     body_quat = np.array([[[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]]])
-    caster.update_pose(body_pos, body_quat)
-    result = caster.trace(origins, directions, max_distance=10.0)
-    assert isinstance(result, RayTraceResult)
+    _update_pose(caster, body_pos, body_quat)
+    result = _trace(caster, origins, directions, max_distance=10.0)
+    assert isinstance(result, RayTraceTensorResult)
     np.testing.assert_allclose(result.distance[0], [0.5, 2.0, 10.0], atol=1e-5)
     assert result.hit[0].tolist() == [True, True, False]
 
     body_pos[0, 1] = [0.0, 0.0, 3.0]
-    caster.update_pose(body_pos, body_quat)
-    moved = caster.trace(origins, directions, max_distance=10.0)
+    _update_pose(caster, body_pos, body_quat)
+    moved = _trace(caster, origins, directions, max_distance=10.0)
     np.testing.assert_allclose(moved.distance[0], [2.0, 2.0, 0.5], atol=1e-5)
     caster.close()
 
@@ -180,8 +182,8 @@ def test_trace_parity_with_mjbatch() -> None:
             num_envs=num_envs, num_rays=origins.shape[0], collision=profile_collision
         )
         caster.materialize(profile_collision.scene)
-        caster.update_pose(body_pos, body_quat)
-        result = caster.trace(
+        _update_pose(caster, body_pos, body_quat)
+        result = _trace(caster,
             origins, directions, max_distance=10.0, outputs=RayTraceOutputs(geom_id=True)
         )
         results.append(
@@ -214,20 +216,20 @@ def test_adapter_create_ray_caster_lifecycle() -> None:
     directions = np.array([[0.0, 0.0, -1.0], [0.0, 0.0, -1.0], [0.0, 0.0, 1.0]])
     # Freshly materialized scenes have identity body poses: the freejoint
     # body sits at the world origin (sphere spans z -0.5..0.5).
-    result = caster.trace(origins, directions, max_distance=10.0)
+    result = _trace(caster, origins, directions, max_distance=10.0)
     np.testing.assert_allclose(result.distance[0], [1.5, 2.0, 10.0], atol=1e-5)
 
     body_pos = np.zeros((2, 2, 3))
     body_pos[:, 1] = [0.0, 0.0, 1.0]
     body_quat = np.tile([[1.0, 0.0, 0.0, 0.0]], (2, 2, 1))
-    caster.update_pose(body_pos[1:], body_quat[1:], env_ids=[1])
-    moved = caster.trace(origins, directions, max_distance=10.0)
+    _update_pose(caster, body_pos[1:], body_quat[1:], env_ids=[1])
+    moved = _trace(caster, origins, directions, max_distance=10.0)
     np.testing.assert_allclose(moved.distance[0], [1.5, 2.0, 10.0], atol=1e-5)
     np.testing.assert_allclose(moved.distance[1], [0.5, 2.0, 10.0], atol=1e-5)
 
     caster.close()
     with pytest.raises(BackendError, match="closed"):
-        caster.trace(origins, directions, max_distance=10.0)
+        _trace(caster, origins, directions, max_distance=10.0)
 
 
 def test_rebuild_caster_from_mjwarp() -> None:
@@ -239,13 +241,13 @@ def test_rebuild_caster_from_mjwarp() -> None:
     origins, directions = _rays()
 
     caster = create_ray_caster(mjw_model, num_envs=num_envs, num_rays=origins.shape[0])
-    caster.update_pose(body_pos, body_quat)
-    before = np.array(caster.trace(origins, directions, max_distance=10.0).distance, copy=True)
+    _update_pose(caster, body_pos, body_quat)
+    before = np.array(_trace(caster, origins, directions, max_distance=10.0).distance, copy=True)
 
     collision_v2 = rebuild_caster_from_mjwarp(caster, mjw_model_v2)
     assert caster._collision is collision_v2
-    caster.update_pose(body_pos, body_quat)
-    after = np.array(caster.trace(origins, directions, max_distance=10.0).distance, copy=True)
+    _update_pose(caster, body_pos, body_quat)
+    after = np.array(_trace(caster, origins, directions, max_distance=10.0).distance, copy=True)
     # The scaled tet mesh moves the hit distances of the rays aimed at it.
     mesh_rays = (origins[:, 0] > 2.0) & (np.abs(origins[:, 1]) < 1.5)
     assert np.any(~np.isclose(before[:, mesh_rays], after[:, mesh_rays], atol=ATOL))

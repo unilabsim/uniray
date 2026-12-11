@@ -72,7 +72,7 @@ jobs:
           assert not banned, f"wheel contains non-runtime content: {banned}"
           metadata = next(name for name in names if name.endswith(".dist-info/METADATA"))
           text = zipfile.ZipFile(wheel).read(metadata).decode()
-          assert re.search(r"^Requires-Python: >=3\.10, ?<3\.14$", text, re.M), text
+          assert re.search(r"^Requires-Python: >=3\.11, ?<3\.14$", text, re.M), text
           requires = [
               line
               for line in text.splitlines()
@@ -80,17 +80,21 @@ jobs:
           ]
           expected = [
               "Requires-Dist: numpy",
-              "Requires-Dist: unisim-core>=2.3.0",
+              "Requires-Dist: unisim-core>=2.10.0",
           ]
           assert requires == expected, (requires, expected)
           EOF
+      - name: Build local UniSim contract distributions
+        run: uv build --sdist --wheel --out-dir .package-unisim third_party/unisim
       - name: Check distribution metadata
         run: uvx --from twine twine check dist/*
       - name: Install runtime dependencies
         run: |
           uv venv .release-venv
           uv pip install --python .release-venv/bin/python \
-            numpy 'unisim-core==2.3.0' 'warp-lang>=1.11.0'
+            numpy torch 'warp-lang>=1.15'
+          uv pip install --python .release-venv/bin/python --no-deps --no-index \
+            --find-links .package-unisim unisim-core
       - name: Install the freshly built source distribution
         run: >-
           uv pip install --python .release-venv/bin/python --reinstall --no-deps
