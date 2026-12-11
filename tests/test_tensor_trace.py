@@ -10,8 +10,8 @@ from typing import Any
 import numpy as np
 import pytest
 from unisim.errors import BackendError
-from unisim.ray_query import (
-    RayPoseTensorView,
+from unisim.perception.ray_query import (
+    PoseTensorView,
     RaySceneDescription,
     RayTraceFilter,
     RayTraceOutputs,
@@ -61,7 +61,7 @@ def caster(scene: RaySceneDescription) -> Any:
     caster.close()
 
 
-def _pose(caster: Any, *, packet: bool = False) -> RayPoseTensorView:
+def _pose(caster: Any, *, packet: bool = False) -> PoseTensorView:
     names = caster._require_tensor_layout()
     device = caster._required_tensor_device()
     if packet:
@@ -73,7 +73,7 @@ def _pose(caster: Any, *, packet: bool = False) -> RayPoseTensorView:
         quat = torch.zeros((caster.num_envs, len(names), 4), dtype=torch.float32, device=device)
     quat[..., 0] = 1.0
     pos[:, 1, 2] = 5.0
-    return RayPoseTensorView(body_names=names, pos_w=pos, quat_w=quat)
+    return PoseTensorView(body_names=names, pos_w=pos, quat_w=quat)
 
 
 def _rays(device: str) -> tuple[Any, Any]:
@@ -115,7 +115,6 @@ def test_capabilities_and_import_boundary() -> None:
     assert capabilities.supports_tensor_rays
     assert capabilities.torch_devices == ("cpu", "cuda")
     assert capabilities.stream_event_ownership == "caller"
-    assert capabilities.supports_host_readback
     caster.close()
 
 
@@ -184,13 +183,13 @@ def test_layout_and_pose_validation_fail_closed(caster: Any, scene: RaySceneDesc
         fresh.trace_tensor(*_rays(_device()), 2.0)
     fresh.close()
 
-    wrong_names = RayPoseTensorView(("other",), torch.zeros((2, 1, 3)), torch.zeros((2, 1, 4)))
+    wrong_names = PoseTensorView(("other",), torch.zeros((2, 1, 3)), torch.zeros((2, 1, 4)))
     with pytest.raises(ValueError, match="bound layout"):
         caster.update_pose_tensor(wrong_names)
     good = _pose(caster)
     with pytest.raises(TypeError, match="float32"):
         caster.update_pose_tensor(
-            RayPoseTensorView(
+            PoseTensorView(
                 good.body_names,
                 good.pos_w.double(),
                 good.quat_w,
@@ -198,10 +197,10 @@ def test_layout_and_pose_validation_fail_closed(caster: Any, scene: RaySceneDesc
         )
     with pytest.raises(ValueError, match="shape"):
         caster.update_pose_tensor(
-            RayPoseTensorView(good.body_names, good.pos_w[:1], good.quat_w[:1])
+            PoseTensorView(good.body_names, good.pos_w[:1], good.quat_w[:1])
         )
     if torch.cuda.is_available():
-        cpu_pose = RayPoseTensorView(good.body_names, good.pos_w.cpu(), good.quat_w.cpu())
+        cpu_pose = PoseTensorView(good.body_names, good.pos_w.cpu(), good.quat_w.cpu())
         with pytest.raises(ValueError, match="must live on cuda:0"):
             caster.update_pose_tensor(cpu_pose)
     # Whole-tensor contiguity is not required, but innermost stride and injectivity are.
@@ -209,11 +208,11 @@ def test_layout_and_pose_validation_fail_closed(caster: Any, scene: RaySceneDesc
     transposed = torch.as_strided(storage, (2, 2, 3), (8, 4, 2))
     assert transposed.stride()[-1] != 1
     with pytest.raises(ValueError, match="innermost stride"):
-        caster.update_pose_tensor(RayPoseTensorView(good.body_names, transposed, good.quat_w))
+        caster.update_pose_tensor(PoseTensorView(good.body_names, transposed, good.quat_w))
     overlap = torch.zeros((2, 2, 3), dtype=torch.float32, device=good.pos_w.device)
     overlapped = torch.as_strided(overlap, (2, 2, 3), (3, 3, 1))
     with pytest.raises(ValueError, match="non-overlapping"):
-        caster.update_pose_tensor(RayPoseTensorView(good.body_names, overlapped, good.quat_w))
+        caster.update_pose_tensor(PoseTensorView(good.body_names, overlapped, good.quat_w))
 
 
 def test_trace_validation_and_hidden_contiguous_is_rejected(caster: Any) -> None:
@@ -390,7 +389,7 @@ def test_shared_per_env_selected_and_result_reuse(caster: Any) -> None:
     _synchronize()
 
 
-def test_tensor_host_parity_and_allocation_audit(
+def test_tensor_allocation_audit(
     caster: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     origins, directions = _rays(caster._required_tensor_device())
@@ -431,40 +430,6 @@ def test_tensor_host_parity_and_allocation_audit(
     for name, spy in allocation_spies.items():
         assert spy.calls == 0, f"tensor hot path called wp.{name} {spy.calls} times"
     monkeypatch.undo()
-
-    host_result = caster.trace(
-        origins.detach().cpu().numpy(),
-        directions.detach().cpu().numpy(),
-        7.0,
-        outputs=outputs,
-        min_distance=0.1,
-        ray_filter=ray_filter,
-    )
-    _synchronize()
-    torch.testing.assert_close(
-        tensor_result.distance, torch.as_tensor(host_result.distance).to(origins.device)
-    )
-    _expected_close(tensor_result.hit, torch.as_tensor(host_result.hit))
-    torch.testing.assert_close(
-        tensor_result.hit_point,
-        torch.as_tensor(host_result.hit_point, dtype=torch.float32).to(origins.device),
-        rtol=2e-6,
-        atol=2e-6,
-    )
-    torch.testing.assert_close(
-        tensor_result.normal,
-        torch.as_tensor(host_result.normal, dtype=torch.float32).to(origins.device),
-        rtol=2e-6,
-        atol=2e-6,
-    )
-    torch.testing.assert_close(
-        tensor_result.geom_id,
-        torch.as_tensor(host_result.geom_id, dtype=torch.int32).to(origins.device),
-    )
-    torch.testing.assert_close(
-        tensor_result.body_id,
-        torch.as_tensor(host_result.body_id, dtype=torch.int32).to(origins.device),
-    )
 
     # CUDA memory stats do not distinguish allocator/cache effects sufficiently for a
     # strict bytes assertion here. Pin the allocation-audit invariant structurally: the

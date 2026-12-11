@@ -10,12 +10,14 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from ._tensor_helpers import _trace
+
 mujoco = pytest.importorskip("mujoco", reason="mujoco is required for the mesh sweep")
 wp = pytest.importorskip("warp", reason="warp-lang is required for the mesh sweep")
 torch = pytest.importorskip("torch", reason="torch is required for the tensor sweep")
 
-from unisim.ray_query import (  # noqa: E402
-    RayPoseTensorView,
+from unisim.perception.ray_query import (  # noqa: E402
+    PoseTensorView,
     RayTraceOutputs,
 )
 
@@ -125,7 +127,7 @@ def test_static_mesh_scene_matches_mj_ray() -> None:
     try:
         caster.bind_pose_layout(collision.scene.body_names)
         caster.update_pose_tensor(
-            RayPoseTensorView(
+            PoseTensorView(
                 body_names=collision.scene.body_names,
                 pos_w=_pose_tensor(data.xpos, caster_device),
                 quat_w=_pose_tensor(data.xquat, caster_device),
@@ -179,7 +181,7 @@ def test_mesh_face_normal_matches_geometric_reference() -> None:
         origin = np.array([[2.0, 2.0, 2.0]])
         direction = centroid[None, :] - origin
         direction /= np.linalg.norm(direction, axis=1, keepdims=True)
-        result = caster.trace(
+        result = _trace(caster,
             origin,
             direction,
             10.0,

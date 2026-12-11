@@ -16,10 +16,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from ._tensor_helpers import _trace, _update_pose
+
 mujoco = pytest.importorskip("mujoco", reason="mujoco is required for the semantics tests")
 wp = pytest.importorskip("warp", reason="warp-lang is required for the semantics tests")
 
-from unisim.ray_query import RaySceneDescription  # noqa: E402
+from unisim.perception.ray_query import RaySceneDescription  # noqa: E402
 
 import uniray  # noqa: E402
 from uniray.backends.mjbatch import build_collision_description  # noqa: E402
@@ -47,7 +49,7 @@ def test_inside_origin_rays_return_exit_distance_like_mj_ray() -> None:
     caster = uniray.create_ray_caster(num_envs=1, num_rays=5, collision=collision)
     caster.materialize(collision.scene)
     try:
-        caster.update_pose(data.xpos[None], data.xquat[None])
+        _update_pose(caster, data.xpos[None], data.xquat[None])
         # Rays from each geom's center straight down; expected exit distances
         # come from mj_ray itself (sphere radius 0.5, box half-height 0.4,
         # capsule half_length+radius 0.4, cylinder half_length 0.3, ellipsoid
@@ -56,7 +58,7 @@ def test_inside_origin_rays_return_exit_distance_like_mj_ray() -> None:
             [[0.0, 0.0, 1.0], [3.0, 0.0, 1.0], [6.0, 0.0, 1.0], [9.0, 0.0, 1.0], [12.0, 0.0, 1.0]]
         )
         directions = np.tile(np.array([[0.0, 0.0, -1.0]]), (5, 1))
-        result = caster.trace(origins, directions, max_distance=10.0)
+        result = _trace(caster, origins, directions, max_distance=10.0)
         assert result.hit.all()
         for index in range(5):
             geom_id = np.zeros(1, dtype=np.int32)
@@ -91,7 +93,7 @@ def test_plane_sizes_are_ignored_and_hits_are_double_sided() -> None:
             ]
         )
         directions = np.array([[0.0, 0.0, -1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]])
-        result = caster.trace(origins, directions, max_distance=10.0)
+        result = _trace(caster, origins, directions, max_distance=10.0)
         np.testing.assert_allclose(result.distance[0], [2.0, 2.0, 10.0], atol=ATOL)
         assert result.hit[0].tolist() == [True, True, False]
     finally:
@@ -109,7 +111,7 @@ def test_mjbatch_zeroes_mjcf_plane_rendering_grid() -> None:
     try:
         # mj_ray would miss here (finite 5x5 grid, single-sided); the contract
         # plane is infinite, so the caster hits at distance 4.0.
-        result = caster.trace(
+        result = _trace(caster,
             np.array([[8.0, 8.0, 4.0]]), np.array([[0.0, 0.0, -1.0]]), max_distance=10.0
         )
         assert result.hit[0, 0]

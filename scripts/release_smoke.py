@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import torch
 import unisim
 
 scene = unisim.RaySceneDescription(
@@ -21,13 +22,17 @@ caster = unisim.create_ray_caster(
     device="cpu",
 )
 caster.materialize(scene)
-caster.update_pose(
-    np.zeros((1, 1, 3), dtype=np.float64),
-    np.broadcast_to(np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64), (1, 1, 4)).copy(),
+caster.bind_pose_layout(scene.body_names)
+caster.update_pose_tensor(
+    unisim.PoseTensorView(
+        scene.body_names,
+        torch.zeros((1, 1, 3), dtype=torch.float32),
+        torch.tensor([[[1.0, 0.0, 0.0, 0.0]]], dtype=torch.float32),
+    )
 )
-result = caster.trace(
-    np.array([[0.0, 0.0, 2.0]], dtype=np.float64),
-    np.array([[0.0, 0.0, -1.0]], dtype=np.float64),
+result = caster.trace_tensor(
+    torch.tensor([[0.0, 0.0, 2.0]], dtype=torch.float32),
+    torch.tensor([[0.0, 0.0, -1.0]], dtype=torch.float32),
     max_distance=4.0,
 )
 assert result.hit.item()

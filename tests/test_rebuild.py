@@ -15,7 +15,9 @@ import dataclasses
 import numpy as np
 import pytest
 from unisim.errors import BackendError
-from unisim.ray_query import RayGeomType, RayTraceFilter, RayTraceOutputs
+from unisim.perception.ray_query import GeomType, RayTraceFilter, RayTraceOutputs
+
+from ._tensor_helpers import _trace, _update_pose
 
 mujoco = pytest.importorskip("mujoco", reason="mujoco is required for the rebuild tests")
 wp = pytest.importorskip("warp", reason="warp-lang is required to create the caster")
@@ -123,12 +125,12 @@ def _pose_and_reference(model, data, caster, qposes: list[np.ndarray]) -> tuple:
         body_pos.append(np.array(data.xpos, copy=True))
         body_quat.append(np.array(data.xquat, copy=True))
         references.append(_reference(model, data))
-    caster.update_pose(np.stack(body_pos), np.stack(body_quat))
+    _update_pose(caster, np.stack(body_pos), np.stack(body_quat))
     return references
 
 
 def _assert_matches(caster, references) -> np.ndarray:
-    result = caster.trace(
+    result = _trace(caster,
         RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0, outputs=RayTraceOutputs(geom_id=True)
     )
     distances = np.array(result.distance, copy=True)
@@ -213,7 +215,7 @@ def test_rebuild_resets_body_poses_to_identity() -> None:
 def test_rebuild_validation() -> None:
     model, _, collision, caster = _make_caster(BASE_XML)
 
-    caster.trace(
+    _trace(caster,
         RAY_ORIGINS,
         RAY_DIRECTIONS,
         max_distance=10.0,
@@ -233,7 +235,7 @@ def test_rebuild_validation() -> None:
     # scene= with a geom count that no longer matches the bound collision.
     shrunk = dataclasses.replace(
         collision.scene,
-        geom_types=(RayGeomType.PLANE,),
+        geom_types=(GeomType.PLANE,),
         geom_sizes=collision.scene.geom_sizes[:1],
         geom_local_pos=collision.scene.geom_local_pos[:1],
         geom_local_quat=collision.scene.geom_local_quat[:1],
@@ -244,7 +246,7 @@ def test_rebuild_validation() -> None:
 
     same_count_changed_type = dataclasses.replace(
         collision.scene,
-        geom_types=(RayGeomType.SPHERE, *collision.scene.geom_types[1:]),
+        geom_types=(GeomType.SPHERE, *collision.scene.geom_types[1:]),
     )
     with pytest.raises(ValueError, match="only geom sizes"):
         caster.rebuild(scene=same_count_changed_type)

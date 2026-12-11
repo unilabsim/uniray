@@ -13,11 +13,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from unisim.backend.ray_scene import ray_collision_from_mujoco_model
-from unisim.ray_query import RayTraceFilter, RayTraceOutputs
+from unisim.perception.ray_query import RayTraceFilter, RayTraceOutputs
+
+from ._tensor_helpers import _trace, _update_pose
 
 torch = pytest.importorskip("torch", reason="torch is required for the tensor hfield path")
 
-from unisim.ray_query import RayPoseTensorView  # noqa: E402
+from unisim.perception.ray_query import PoseTensorView  # noqa: E402
 
 mujoco = pytest.importorskip("mujoco", reason="mujoco is required for the hfield tests")
 wp = pytest.importorskip("warp", reason="warp-lang is required to create the caster")
@@ -118,7 +120,11 @@ def _mj_ray_reference(model, data, origins, directions, max_distance):
 def _sync_pose(model, data, caster, qpos) -> None:
     data.qpos[:] = qpos
     mujoco.mj_forward(model, data)
-    caster.update_pose(np.array(data.xpos, copy=True)[None], np.array(data.xquat, copy=True)[None])
+    _update_pose(
+        caster,
+        np.array(data.xpos, copy=True)[None],
+        np.array(data.xquat, copy=True)[None],
+    )
 
 
 def _packed_pose_tensors(
@@ -143,7 +149,7 @@ def test_hfield_lifecycle_and_correctness_vs_mj_ray() -> None:
 
     origins, directions = _rays()
     _sync_pose(model, data, caster, data.qpos)
-    result = caster.trace(
+    result = _trace(caster,
         origins, directions, max_distance=10.0, outputs=RayTraceOutputs(geom_id=True)
     )
     ref_distances, ref_geom_ids = _mj_ray_reference(model, data, origins, directions, 10.0)
@@ -173,7 +179,7 @@ def test_public_hfield_descriptor_supports_rich_tensor_query_parity() -> None:
     pos, quat = _packed_pose_tensors(
         np.asarray(data.xpos)[None], np.asarray(data.xquat)[None], device
     )
-    caster.update_pose_tensor(RayPoseTensorView(collision.scene.body_names, pos, quat))
+    caster.update_pose_tensor(PoseTensorView(collision.scene.body_names, pos, quat))
 
     origins, directions = _rays()
     ray_filter = RayTraceFilter(allowed_geom_ids=(0,))
@@ -186,7 +192,7 @@ def test_public_hfield_descriptor_supports_rich_tensor_query_parity() -> None:
         min_distance=0.05,
         ray_filter=ray_filter,
     )
-    host_result = caster.trace(
+    host_result = _trace(caster,
         origins,
         directions,
         10.0,
@@ -245,7 +251,7 @@ def test_public_hfield_descriptor_returns_native_face_normal() -> None:
     try:
         origin = np.array([[-0.75, -0.875, 2.0]])
         direction = np.array([[0.0, 0.0, -1.0]])
-        result = caster.trace(
+        result = _trace(caster,
             origin,
             direction,
             10.0,
@@ -260,7 +266,7 @@ def test_public_hfield_descriptor_returns_native_face_normal() -> None:
     finally:
         caster.close()
     with pytest.raises(Exception, match="closed"):
-        caster.trace(origin, direction, max_distance=10.0)
+        _trace(caster, origin, direction, max_distance=10.0)
 
 
 def test_hfield_geom_pose_follows_body_pose() -> None:
@@ -279,10 +285,10 @@ def test_hfield_geom_pose_follows_body_pose() -> None:
         body_pos.append(np.array(data.xpos, copy=True))
         body_quat.append(np.array(data.xquat, copy=True))
         references.append(_mj_ray_reference(model, data, origins, directions, 10.0))
-    caster.update_pose(np.stack(body_pos), np.stack(body_quat))
+    _update_pose(caster, np.stack(body_pos), np.stack(body_quat))
 
     for env_id, (ref_distances, ref_geom_ids) in enumerate(references):
-        result = caster.trace(
+        result = _trace(caster,
             origins,
             directions,
             max_distance=10.0,
@@ -318,7 +324,7 @@ def test_hfield_tensor_path_follows_body_pose() -> None:
     pos_w, quat_w = _packed_pose_tensors(np.stack(body_pos), np.stack(body_quat), caster_device)
     caster.bind_pose_layout(collision.scene.body_names)
     caster.update_pose_tensor(
-        RayPoseTensorView(body_names=collision.scene.body_names, pos_w=pos_w, quat_w=quat_w)
+        PoseTensorView(body_names=collision.scene.body_names, pos_w=pos_w, quat_w=quat_w)
     )
     ray_origins = torch.tensor(origins, dtype=torch.float32).to(caster_device)
     ray_directions = torch.tensor(directions, dtype=torch.float32).to(caster_device)

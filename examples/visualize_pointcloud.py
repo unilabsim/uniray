@@ -27,7 +27,7 @@ import argparse
 import time
 
 import numpy as np
-from unisim.ray_query import RayTraceOutputs
+from unisim.perception.ray_query import RayTraceOutputs
 
 import uniray
 from uniray.backends.mjbatch import build_collision_description
@@ -190,7 +190,7 @@ def _import_viser():
     try:
         import viser
     except ImportError as error:
-        from unisim.optional import OptionalDependencyError
+        from unisim.errors import OptionalDependencyError
 
         raise OptionalDependencyError(
             "the point-cloud example requires the optional dependency 'viser', "
@@ -224,7 +224,12 @@ def run_demo(
         num_envs=num_envs, num_rays=num_rays, collision=collision, device=device
     )
     caster.materialize(scene)
+    caster.bind_pose_layout(scene.body_names)
 
+    import torch
+    from unisim import PoseTensorView
+
+    tensor_device = torch.device(caster._required_tensor_device())
     server = viser.ViserServer(port=port)
     actual_port = server.get_port() if hasattr(server, "get_port") else port
     print(f"viser serving at http://localhost:{actual_port} (Ctrl+C to stop)")
@@ -256,22 +261,22 @@ def run_demo(
                 handle.wxyz = np.asarray(quat, dtype=np.float32)
         # Primitive geoms: boxes/spheres as viser primitives, capsules as
         # small meshes (viser has no capsule primitive).
-        from unisim.ray_query import RayGeomType
+        from unisim.perception.ray_query import GeomType
 
         for geom_id, geom_type in enumerate(scene.geom_types):
             if geom_type not in (
-                RayGeomType.SPHERE,
-                RayGeomType.BOX,
-                RayGeomType.CAPSULE,
+                GeomType.SPHERE,
+                GeomType.BOX,
+                GeomType.CAPSULE,
             ):
                 continue
             size = scene.geom_sizes[geom_id]
             name = f"/scene/geom_{geom_id}"
-            if geom_type == RayGeomType.SPHERE:
+            if geom_type == GeomType.SPHERE:
                 handle = server.scene.add_icosphere(
                     name, radius=float(size[0]), color=(230, 190, 90)
                 )
-            elif geom_type == RayGeomType.BOX:
+            elif geom_type == GeomType.BOX:
                 handle = server.scene.add_box(
                     name, dimensions=tuple(2.0 * float(s) for s in size), color=(230, 190, 90)
                 )
@@ -299,9 +304,14 @@ def run_demo(
             start = time.perf_counter()
             t = frame * frame_dt
             body_pos, body_quat = _body_pose(t, scene.num_bodies)
-            caster.update_pose(
-                np.broadcast_to(body_pos, (num_envs, *body_pos.shape)),
-                np.broadcast_to(body_quat, (num_envs, *body_quat.shape)),
+            pos_np = np.broadcast_to(body_pos, (num_envs, *body_pos.shape))
+            quat_np = np.broadcast_to(body_quat, (num_envs, *body_quat.shape))
+            caster.update_pose_tensor(
+                PoseTensorView(
+                    scene.body_names,
+                    torch.tensor(pos_np, dtype=torch.float32, device=tensor_device),
+                    torch.tensor(quat_np, dtype=torch.float32, device=tensor_device),
+                )
             )
             # Moving body geoms: compose the body pose with the local pose.
             for geom_id, handle in geom_handles:
@@ -318,17 +328,17 @@ def run_demo(
             for env in range(num_envs):
                 directions = _lidar_directions(num_rays, phase=0.7 * t + env * 0.4)
                 origins = np.broadcast_to(origins_per_env[env], directions.shape)
-                result = caster.trace(
-                    origins,
-                    directions,
+                result = caster.trace_tensor(
+                    torch.tensor(origins, dtype=torch.float32, device=tensor_device),
+                    torch.tensor(directions, dtype=torch.float32, device=tensor_device),
                     max_distance=30.0,
-                    env_ids=[env],
+                    env_ids=torch.tensor([env], dtype=torch.int64, device=tensor_device),
                     outputs=outputs,
                 )
-                hit = np.asarray(result.hit)[0]
+                hit = result.hit[0].detach().cpu().numpy()
                 # hit_point is world-frame already (world-frame rays in,
                 # origin + distance * direction out); just drop the misses.
-                points = np.asarray(result.hit_point)[0][hit]
+                points = result.hit_point[0].detach().cpu().numpy()[hit]
                 last_hits[env] = points.shape[0]
                 clouds[env].points = (
                     points if points.size else np.zeros((1, 3), dtype=np.float32)

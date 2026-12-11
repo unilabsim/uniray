@@ -34,7 +34,7 @@ import torch
 import warp as wp
 from bench_mjbatch import _hfield_xml, _uv_sphere_mesh_xml
 from unisim.backend.ray_scene import ray_collision_from_mujoco_model
-from unisim.ray_query import RayPoseTensorView, RayTraceFilter, RayTraceOutputs
+from unisim.perception.ray_query import PoseTensorView, RayTraceFilter, RayTraceOutputs
 
 import uniray
 from uniray.kernels import trace_rays_batch_bvh_kernel
@@ -154,7 +154,7 @@ def _profile(
     pos = torch.zeros((num_envs, len(collision.scene.body_names), 3), device=device)
     quat = torch.zeros((num_envs, len(collision.scene.body_names), 4), device=device)
     quat[..., 0] = 1.0
-    caster.update_pose_tensor(RayPoseTensorView(collision.scene.body_names, pos, quat))
+    caster.update_pose_tensor(PoseTensorView(collision.scene.body_names, pos, quat))
 
     origins, directions = _rays(num_rays, device)
     count = max(1, int(np.ceil(density * collision.num_geoms)))

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from unisim.ray_query import RayTraceOutputs
+from unisim.perception.ray_query import RayTraceOutputs
+
+from ._tensor_helpers import _trace, _update_pose
 
 mujoco = pytest.importorskip("mujoco", reason="mujoco is required for the mjbatch caster tests")
 wp = pytest.importorskip("warp", reason="warp-lang is required to create the caster")
@@ -81,7 +83,7 @@ def caster(model_and_data):
 def _sync_pose(model, data, caster, qpos: np.ndarray, env_ids) -> None:
     data.qpos[:] = qpos
     mujoco.mj_forward(model, data)
-    caster.update_pose(
+    _update_pose(caster,
         np.tile(data.xpos[None], (len(env_ids), 1, 1)),
         np.tile(data.xquat[None], (len(env_ids), 1, 1)),
         env_ids=env_ids,
@@ -112,7 +114,7 @@ def test_end_to_end_lifecycle(model_and_data, caster) -> None:
     # descriptor built from MjModel -> create -> materialize (fixture) ->
     # update_pose from plain numpy body pos/quat -> trace -> host readback.
     _sync_pose(model, data, caster, POSE_A, env_ids=[0, 1])
-    result = caster.trace(RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0)
+    result = _trace(caster, RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0)
     assert result.distance.shape == (2, 8)
     assert result.hit.dtype == np.bool_
     assert np.isfinite(result.distance).all()
@@ -122,7 +124,7 @@ def test_end_to_end_lifecycle(model_and_data, caster) -> None:
 def test_matches_mujoco_mj_ray(model_and_data, caster) -> None:
     model, data = model_and_data
     _sync_pose(model, data, caster, POSE_A, env_ids=[0, 1])
-    result = caster.trace(
+    result = _trace(caster,
         RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0, outputs=RayTraceOutputs(geom_id=True)
     )
     expected_dist, expected_geom = _mj_ray_distances(model, data)
@@ -140,9 +142,13 @@ def test_matches_mujoco_mj_ray(model_and_data, caster) -> None:
 
 def test_pose_sync_updates_geometry_per_env(model_and_data, caster) -> None:
     model, data = model_and_data
-    _sync_pose(model, data, caster, POSE_A, env_ids=[0])
-    _sync_pose(model, data, caster, POSE_B, env_ids=[1])
-    result = caster.trace(RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0)
+    pos = np.zeros((2, 2, 3), dtype=np.float32)
+    quat = np.zeros((2, 2, 4), dtype=np.float32)
+    pos[0, 1], pos[1, 1] = POSE_A[:3], POSE_B[:3]
+    quat[..., 0] = 1.0
+    quat[0, 1], quat[1, 1] = POSE_A[3:], POSE_B[3:]
+    _update_pose(caster, pos, quat)
+    result = _trace(caster, RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0)
 
     data.qpos[:] = POSE_A
     mujoco.mj_forward(model, data)
@@ -167,11 +173,11 @@ def test_miss_and_max_distance_cutoff(model_and_data, caster) -> None:
     _sync_pose(model, data, caster, POSE_A, env_ids=[0, 1])
     # The up-pointing ray (index 7) misses: distance is clipped to
     # max_distance and hit is False.
-    result = caster.trace(RAY_ORIGINS, RAY_DIRECTIONS, max_distance=7.5)
+    result = _trace(caster, RAY_ORIGINS, RAY_DIRECTIONS, max_distance=7.5)
     assert not result.hit[0, 7]
     assert result.distance[0, 7] == pytest.approx(7.5)
     # A max_distance below every real hit distance turns hits into misses.
-    cutoff = caster.trace(RAY_ORIGINS, RAY_DIRECTIONS, max_distance=0.5)
+    cutoff = _trace(caster, RAY_ORIGINS, RAY_DIRECTIONS, max_distance=0.5)
     assert not cutoff.hit.any()
     np.testing.assert_allclose(cutoff.distance, 0.5)
 
@@ -179,7 +185,7 @@ def test_miss_and_max_distance_cutoff(model_and_data, caster) -> None:
 def test_hit_points_land_on_surfaces(model_and_data, caster) -> None:
     model, data = model_and_data
     _sync_pose(model, data, caster, POSE_A, env_ids=[0, 1])
-    result = caster.trace(
+    result = _trace(caster,
         RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0, outputs=RayTraceOutputs(hit_point=True)
     )
     # The plane ray (index 6) hits z = 0; every downward hit point is finite.
@@ -191,9 +197,9 @@ def test_selected_rows_trace(model_and_data, caster) -> None:
     model, data = model_and_data
     _sync_pose(model, data, caster, POSE_A, env_ids=[0])
     _sync_pose(model, data, caster, POSE_B, env_ids=[1])
-    selected = caster.trace(RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0, env_ids=[1])
+    selected = _trace(caster, RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0, env_ids=[1])
     assert selected.distance.shape == (1, 8)
     # Copy before the next trace: result rows are views into reused buffers.
     selected_distance = selected.distance[0].copy()
-    full = caster.trace(RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0)
+    full = _trace(caster, RAY_ORIGINS, RAY_DIRECTIONS, max_distance=10.0)
     np.testing.assert_allclose(selected_distance, full.distance[1], atol=ATOL)

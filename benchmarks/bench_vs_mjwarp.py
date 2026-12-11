@@ -77,7 +77,7 @@ from bench_mjbatch import (
     _uv_sphere_mesh_xml,
 )
 from mujoco_warp._src.types import vec6
-from unisim.ray_query import RayTraceOutputs
+from unisim.perception.ray_query import RayTraceOutputs
 
 import uniray
 from uniray.backends.mjbatch import build_collision_description

@@ -43,14 +43,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from unisim.errors import UnsupportedCapabilityError
-from unisim.optional import OptionalDependencyError
-from unisim.ray_query import RayCollisionDescription
+from unisim.errors import OptionalDependencyError, UnsupportedCapabilityError
+from unisim.perception.ray_query import RayCollisionDescription
 
 from .mjbatch import _build_collision_description, _ModelSceneData
 
 if TYPE_CHECKING:
-    from unisim.ray_query import RayCaster
+    from unisim.perception.ray_query import RayCaster
 
 # MotrixSim Shape -> MuJoCo mjtGeom code (the shared descriptor build keys on
 # the MuJoCo numbering). Verified against motrixsim-core 1.0.0.
@@ -216,7 +215,7 @@ def create_ray_caster(
     ``uniray.create_ray_caster(num_envs, num_rays, collision=
     build_collision_description(scene_model), **kwargs)`` followed by
     ``materialize``. The returned object is a plain
-    :class:`unisim.ray_query.RayCaster`; body poses are the contract-specified
+    :class:`unisim.perception.ray_query.RayCaster`; body poses are the contract-specified
     identity until the first ``update_pose``.
     """
     import uniray

@@ -11,7 +11,7 @@ pose-sync contract, and the hot path are identical for both profiles.
 The ``mujoco_warp`` import is lazy and confined to this module, exactly like
 ``mujoco`` in ``uniray.backends.mjbatch``; nothing here leaks warp or mujoco_warp
 types into the returned objects (the descriptor is plain NumPy and the caster
-is a plain :class:`unisim.ray_query.RayCaster`).
+is a plain :class:`unisim.perception.ray_query.RayCaster`).
 
 Pose boundary (phase 1): the hot path receives validated host NumPy body
 pos/quat through ``update_pose`` — the same contract as mjbatch. Consuming
@@ -25,13 +25,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from unisim.optional import OptionalDependencyError
-from unisim.ray_query import RayCollisionDescription
+from unisim.errors import OptionalDependencyError
+from unisim.perception.ray_query import RayCollisionDescription
 
 from .mjbatch import _build_collision_description, _ModelSceneData
 
 if TYPE_CHECKING:
-    from unisim.ray_query import RayCaster
+    from unisim.perception.ray_query import RayCaster
 
 
 def _import_mujoco_warp() -> Any:
@@ -109,7 +109,7 @@ def create_ray_caster(
     ``uniray.create_ray_caster(num_envs, num_rays, collision=
     build_collision_description(mjw_model), **kwargs)`` followed by
     ``materialize``. The returned object is a plain
-    :class:`unisim.ray_query.RayCaster`; body poses are the contract-specified
+    :class:`unisim.perception.ray_query.RayCaster`; body poses are the contract-specified
     identity until the first ``update_pose``.
     """
     import uniray

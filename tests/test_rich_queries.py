@@ -6,14 +6,16 @@ from typing import Any
 
 import numpy as np
 import pytest
-from unisim.ray_query import (
+from unisim.perception.ray_query import (
+    MeshDescription,
+    PoseTensorView,
     RayCollisionDescription,
-    RayMeshDescription,
-    RayPoseTensorView,
     RaySceneDescription,
     RayTraceFilter,
     RayTraceOutputs,
 )
+
+from ._tensor_helpers import _trace
 
 wp = pytest.importorskip("warp", reason="warp-lang is required to create the caster")
 torch = pytest.importorskip("torch", reason="torch is required for the tensor profile")
@@ -69,7 +71,7 @@ def _mesh_collision() -> RayCollisionDescription:
         scene=scene,
         geom_names=("double_plane",),
         geom_tags=(("terrain",),),
-        meshes=(RayMeshDescription("mesh:double_plane", points, indices),),
+        meshes=(MeshDescription("mesh:double_plane", points, indices),),
         geom_mesh_ids=np.array([0], dtype=np.intp),
     )
 
@@ -87,7 +89,7 @@ def _bind(collision: RayCollisionDescription) -> Any:
     pos = torch.zeros((1, len(names), 3), dtype=torch.float32, device=_device())
     quat = torch.zeros((1, len(names), 4), dtype=torch.float32, device=_device())
     quat[..., 0] = 1.0
-    caster.update_pose_tensor(RayPoseTensorView(names, pos, quat))
+    caster.update_pose_tensor(PoseTensorView(names, pos, quat))
     return caster
 
 
@@ -130,15 +132,6 @@ def test_static_filter_and_min_distance_select_nearest_valid_hit() -> None:
         assert result.hit.item()
         assert result.distance.item() == pytest.approx(2.0, abs=1e-6)
 
-        host = caster.trace(
-            origins.detach().cpu().numpy(),
-            directions.detach().cpu().numpy(),
-            10.0,
-            ray_filter=plane_only,
-            min_distance=1.5,
-        )
-        assert host.distance.item() == pytest.approx(float(result.distance.item()), abs=1e-6)
-
         boundary = caster.trace_tensor(origins, directions, 10.0, min_distance=2.0)
         if torch.cuda.is_available():
             torch.cuda.synchronize()
@@ -148,27 +141,14 @@ def test_static_filter_and_min_distance_select_nearest_valid_hit() -> None:
         caster.close()
 
 
-def test_optional_tensor_normal_has_host_parity() -> None:
+def test_optional_tensor_normal() -> None:
     collision = _primitive_collision()
     caster = _bind(collision)
     try:
         origins, directions = _down_ray(caster._required_tensor_device())
         outputs = RayTraceOutputs(normal=True)
         tensor_result = caster.trace_tensor(origins, directions, 10.0, outputs=outputs)
-        host_result = caster.trace(
-            origins.detach().cpu().numpy(),
-            directions.detach().cpu().numpy(),
-            10.0,
-            outputs=outputs,
-        )
-        if torch.cuda.is_available():
-            torch.cuda.synchronize()
-        torch.testing.assert_close(
-            tensor_result.normal,
-            torch.as_tensor(host_result.normal, dtype=torch.float32).to(origins.device),
-            rtol=2e-6,
-            atol=2e-6,
-        )
+
         assert tensor_result.normal is not None
         torch.testing.assert_close(
             tensor_result.normal[0], torch.tensor([[0.0, 0.0, 1.0]], device=origins.device)
@@ -242,7 +222,7 @@ def test_primitive_side_and_cap_normals_are_correct() -> None:
         collision = RayCollisionDescription(scene=scene)
         caster = _bind(collision)
         try:
-            result = caster.trace(
+            result = _trace(caster,
                 origin[None, :],
                 direction[None, :],
                 10.0,
