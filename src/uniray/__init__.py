@@ -15,7 +15,7 @@ from unisim.errors import OptionalDependencyError
 if TYPE_CHECKING:
     from unisim.perception.ray_query import RayCaster
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 
 __all__ = ["__version__", "create_ray_caster"]
 

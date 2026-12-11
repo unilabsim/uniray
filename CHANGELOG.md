@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-12
+
 - **Breaking:** made the ray caster GPU-resident and tensor-only. Removed NumPy `update_pose()`, `update_geometry()`, `trace()`, host result buffers, and the host capability flags; the public runtime is `bind_pose_layout()` / `update_pose_tensor()` / `update_geometry_tensor()` / `trace_tensor()`.
 - Migrated to UniSim's neutral perception names and package paths: `GeomType`, `MeshDescription`, `PoseTensorView`, `SiteFrameDescription`, `geom_type`, and `unisim.perception.ray_query`.
 - Kept `RayGeometryState` only as a cold-path descriptor; runtime geometry updates use `RayGeometryTensorView` on the caller's device and stream.

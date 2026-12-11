@@ -20,8 +20,8 @@ Release procedure:
 4. Create and push an annotated matching tag:
 
    ```bash
-   git tag -a v0.1.1 -m "release: uniray 0.1.1"
-   git push origin v0.1.1
+   git tag -a v0.2.0 -m "release: uniray 0.2.0"
+   git push origin v0.2.0
    ```
 
 5. Inspect the release workflow, PyPI artifacts, and GitHub Release.
