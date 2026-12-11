@@ -206,11 +206,18 @@ def test_undeclared_normal_output_fails_closed(scene: RaySceneDescription) -> No
 
 
 def test_invalid_batch_arguments_fail_closed(caster) -> None:
+    import torch
+
     origins, directions = _down_rays()
     with pytest.raises(ValueError, match="max_distance"):
         _trace(caster, origins, directions, max_distance=-1.0)
-    _trace(caster, origins, directions, max_distance=10.0, env_ids=[5])
-    with pytest.raises(ValueError, match="environment IDs"):
+    if torch.device(caster._device).type == "cuda":
+        _trace(caster, origins, directions, max_distance=10.0, env_ids=[5])
+        with pytest.raises(ValueError, match="environment IDs"):
+            caster.close()
+    else:
+        with pytest.raises(ValueError, match="environment IDs"):
+            _trace(caster, origins, directions, max_distance=10.0, env_ids=[5])
         caster.close()
 
 
