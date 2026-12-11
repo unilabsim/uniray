@@ -107,7 +107,7 @@ Evaluation:
 
 ## MotrixSim profile (#301)
 
-`motrixsim-core==1.0.0` publishes cp311–cp313 wheels and is installed by both
+`motrixsim-core>=1.0.0` publishes cp311–cp313 wheels and is installed by both
 the `motrix` extra and the default dev group on Python 3.11–3.13:
 
 ```bash
@@ -191,7 +191,7 @@ limit (motrixsim-core 1.0.0, probed on RTX 4090 / Linux x86_64):
 
 ### MotrixSim environment notes
 
-- `motrixsim-core==1.0.0` initializes fine on this machine (RTX 4090,
+- `motrixsim-core>=1.0.0` initializes fine on this machine (RTX 4090,
   driver 13.0); scene loading and descriptor extraction are host-side, and
   uniray's caster runs on warp as usual — no MotrixSim GPU requirement was
   hit.
