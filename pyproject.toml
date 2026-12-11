@@ -29,10 +29,10 @@ classifiers = [
 # GPU/CPU ray tracing runtime (Warp kernels, BVH, mesh acceleration).
 warp = ["warp-lang>=1.11.0"]
 # Cold-path MuJoCo MjModel parsing for the mjbatch descriptor builder.
-mujoco = ["mujoco>=3.2.0"]
+mujoco = ["mujoco>=4.1.0"]
 # Cold-path MotrixSim scene parsing for the motrix descriptor builder.
 # motrixsim-core 1.0.0 publishes cp311-cp313 wheels.
-motrix = ["motrixsim-core==1.0.0"]
+motrix = ["motrixsim-core>=1.0.0"]
 # Point-cloud visualization example (examples/visualize_pointcloud.py).
 viz = ["viser"]
 
@@ -48,9 +48,9 @@ dev = [
     # Runtime Torch imports stay lazy inside tensor methods; this is a test-only dev dependency.
     "torch",
     "warp-lang>=1.11.0",
-    "mujoco>=3.2.0",
-    "mujoco-warp~=3.11.0",
-    "motrixsim-core==1.0.0",
+    "mujoco>=4.1.0",
+    "mujoco-warp~=4.1.0",
+    "motrixsim-core>=1.0.0",
     "viser",
 ]
 

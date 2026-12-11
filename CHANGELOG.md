@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Raised the `mujoco` extra and dev floor to `mujoco>=4.1.0` and relaxed `motrixsim-core` to `>=1.0.0`, matching UniSim's current MuJoCo and MotrixSim baselines; the dev-only `mujoco-warp` pin moves to `~=4.1.0` to match MuJoCo 4.1.
 - Raised `requires-python` to `>=3.11,<3.14` and removed the Python 3.10 classifier (Motphys/UniLab#2722). Ruff and mypy target Python 3.11, and CI tests on Python 3.11.
 - Updated the `motrix` extra from `motrixsim-core==0.10.1` (cp310-only wheels) to `motrixsim-core==1.0.0` and added it to the default dev group so CI exercises the MotrixSim profile.
 
