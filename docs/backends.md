@@ -107,14 +107,12 @@ Evaluation:
 
 ## MotrixSim profile (#301)
 
-`motrixsim-core==0.10.1` publishes **cp310-only wheels**, so the `motrix`
-extra is marker-restricted to Python 3.10 and kept out of the dev group. Use
-a dedicated 3.10 environment (the default `.venv` is untouched):
+`motrixsim-core==1.0.0` publishes cp311–cp313 wheels and is installed by both
+the `motrix` extra and the default dev group on Python 3.11–3.13:
 
 ```bash
-uv venv .venv-motrix --python 3.10
-UV_PROJECT_ENVIRONMENT=.venv-motrix uv sync --extra motrix
-UV_PROJECT_ENVIRONMENT=.venv-motrix uv run --no-sync pytest tests/ -q
+uv sync --extra motrix
+uv run pytest tests/test_motrix.py -q
 ```
 
 Usage mirrors the mjwarp profile; the input is a loaded `motrixsim.SceneModel`:
@@ -147,24 +145,24 @@ MotrixSim links are the rigid bodies; the world is not a link, so the
 descriptor numbers the world body 0 and link `i` as body `i + 1`. Note
 `get_link_poses` at init returns the origin for a free joint — MotrixSim
 does not seed the joint from the XML body `pos` the way MuJoCo's `qpos0`
-does (verified on 0.10.1).
+does (verified on 1.0.0).
 
 ### Capability audit
 
 Each row is justified by a test in `tests/test_motrix.py` or a probed SDK
-limit (motrixsim-core 0.10.1, probed on RTX 4090 / Linux x86_64):
+limit (motrixsim-core 1.0.0, probed on RTX 4090 / Linux x86_64):
 
 | Geometry kind | Support | Evidence / notes |
 |---|---|---|
 | Infinite plane (`Shape.InfinitePlane`) | **exact** | Maps to the contract's infinite double-sided plane (size zeroed); trace test |
 | Sphere / cuboid / capsule / cylinder / ellipsoid | **exact** | Same size conventions as MuJoCo (radius, half extents, `(radius, half_length)`, radii); capsule z-axis alignment verified via `get_local_aabb`; descriptor + trace tests |
 | Hfield (`Shape.HField`) | **approximate** | Triangulated from the compiled `HField.height_matrix` (verified exact at grid vertices and cell edges end-to-end). Deviations: per-cell triangulation diagonal is unverifiable (no public batch raycast in the SDK; `sample_height` interpolates bilinearly, so cell interiors are smooth there); MotrixSim's solid extends to a very deep z bound (`bound` z low = −1000) vs our no-base-box mapping — rays entering the side walls below z = 0 can differ; above-surface rays match |
-| Mesh (`Shape.Mesh`) | **unsupported, fails closed** | motrixsim-core 0.10.1 exposes no mesh vertex/face introspection (`GeomMesh` offers only `mesh_name`/scale/transform/AABB; `SceneModel` has no mesh data getter). Building from the AABB would silently change the collision world, so the descriptor build raises `UnsupportedCapabilityError` (test-pinned) |
+| Mesh (`Shape.Mesh`) | **unsupported, fails closed** | motrixsim-core 1.0.0 exposes no mesh vertex/face introspection (`GeomMesh` offers only `mesh_name`/scale/transform/AABB; `SceneModel` has no mesh data getter). Building from the AABB would silently change the collision world, so the descriptor build raises `UnsupportedCapabilityError` (test-pinned) |
 | Finite plane (`Shape.Plane`) | **unsupported, fails closed** | No contract equivalent (the contract plane is infinite) |
 | SDF (`Shape.Sdf`) | **unsupported, fails closed** | No contract equivalent |
 | Profile: pose-sync | **implemented** | Host NumPy body pos/quat through `update_pose`, shared caster; link-pose mapping above is test-pinned |
 | Profile: static-map | covered by pose-sync | A materialized caster without `update_pose` traces the identity-pose static scene |
-| Profile: native | **unsupported** | No general batch raycast API in motrixsim-core 0.10.1 (`TerrainScanner` is terrain-only) |
+| Profile: native | **unsupported** | No general batch raycast API in motrixsim-core 1.0.0 (`TerrainScanner` is terrain-only) |
 | Outputs | as uniray core | distance/hit/geom_id/body_id/hit_point and optional normals are exact; rich filters and `min_distance` follow the shared core contract |
 
 ### MuJoCo-vs-MotrixSim semantic differences found
@@ -193,7 +191,7 @@ limit (motrixsim-core 0.10.1, probed on RTX 4090 / Linux x86_64):
 
 ### MotrixSim environment notes
 
-- `motrixsim-core==0.10.1` initializes fine on this machine (RTX 4090,
+- `motrixsim-core==1.0.0` initializes fine on this machine (RTX 4090,
   driver 13.0); scene loading and descriptor extraction are host-side, and
   uniray's caster runs on warp as usual — no MotrixSim GPU requirement was
   hit.

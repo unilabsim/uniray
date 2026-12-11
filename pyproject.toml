@@ -12,7 +12,7 @@ description = "Warp-accelerated ray caster plugin for the UniSim ray-query contr
 readme = "README.md"
 license = "Apache-2.0"
 authors = [{ name = "UniSim Authors" }]
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.11,<3.14"
 dependencies = ["numpy", "unisim-core>=2.3.0"]
 keywords = ["physics", "simulation", "robotics", "ray-casting", "lidar"]
 classifiers = [
@@ -20,7 +20,6 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -32,9 +31,8 @@ warp = ["warp-lang>=1.11.0"]
 # Cold-path MuJoCo MjModel parsing for the mjbatch descriptor builder.
 mujoco = ["mujoco>=3.2.0"]
 # Cold-path MotrixSim scene parsing for the motrix descriptor builder.
-# motrixsim-core publishes cp310-only wheels, so the extra is restricted to
-# Python 3.10 (use a dedicated 3.10 environment; see docs/backends.md).
-motrix = ["motrixsim-core==0.10.1; python_version == '3.10'"]
+# motrixsim-core 1.0.0 publishes cp311-cp313 wheels.
+motrix = ["motrixsim-core==1.0.0"]
 # Point-cloud visualization example (examples/visualize_pointcloud.py).
 viz = ["viser"]
 
@@ -42,8 +40,7 @@ viz = ["viser"]
 # The dev group installs the optional runtimes so the full test suite runs
 # with a plain `uv sync`; they stay optional for downstream consumers.
 # mujoco-warp serves the mjwarp adapter profile (uniray.backends.mjwarp, #300) and
-# the benchmarks. motrixsim-core is NOT in the dev group: it ships cp310-only
-# wheels and would break resolution on newer Pythons (see the motrix extra).
+# the benchmarks.
 dev = [
     "pytest",
     "ruff",
@@ -53,6 +50,7 @@ dev = [
     "warp-lang>=1.11.0",
     "mujoco>=3.2.0",
     "mujoco-warp~=3.11.0",
+    "motrixsim-core==1.0.0",
     "viser",
 ]
 
@@ -65,7 +63,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 src = ["src"]
 
 [tool.ruff.lint]
@@ -78,7 +76,7 @@ select = ["E", "F", "I", "N", "W"]
 [tool.mypy]
 mypy_path = "src"
 explicit_package_bases = true
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true

@@ -38,14 +38,16 @@
 | :--- | :--- |
 | 🦾 MuJoCo `MjModel`（mjbatch） | `uniray.backends.mjbatch.build_collision_description`、`rebuild_caster_from_model` |
 | 🚀 mujoco-warp | `uniray.backends.mjwarp.build_collision_description`、`create_ray_caster`、`rebuild_caster_from_mjwarp` |
-| 🔷 MotrixSim | `uniray.backends.motrix.build_collision_description`（仅 cp310 wheel） |
+| 🔷 MotrixSim | `uniray.backends.motrix.build_collision_description` |
 
 各形态的能力细节见 [docs/backends.md](docs/backends.md)。
 
 ## 📦 安装
 
+要求 Python `>=3.11,<3.14`。
+
 ```bash
-uv sync --extra warp --extra mujoco   # 或仅 `uv sync`（dev 组已包含两者）
+uv sync --extra warp --extra mujoco   # 或仅 `uv sync`（dev 组已包含 warp、mujoco 和 motrix）
 ```
 
 本地开发使用 `third_party/unisim` Git 子模块（`[tool.uv.sources]`）；请用

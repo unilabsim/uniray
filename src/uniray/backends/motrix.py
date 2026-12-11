@@ -11,7 +11,7 @@ pose-sync contract, and the hot path are identical for all profiles. No
 nothing Motrix-side runs on the ``update_pose``/``trace`` hot path.
 
 Semantic mapping (MotrixSim → contract), verified by probes against
-motrixsim-core 0.10.1 and pinned by tests/test_motrix.py:
+motrixsim-core 1.0.0 and pinned by tests/test_motrix.py:
 
 - MotrixSim ``Shape`` values map onto MuJoCo-style primitives with the same
   size conventions (sphere radius, cuboid half extents, capsule/cylinder
@@ -31,7 +31,7 @@ motrixsim-core 0.10.1 and pinned by tests/test_motrix.py:
   MuJoCo's finite base box; using the compiled heights matches the Motrix
   collision world, with the remaining differences marked approximate in the
   capability audit (docs/backends.md).
-- ``Shape.Mesh`` fails closed: motrixsim-core 0.10.1 exposes no mesh
+- ``Shape.Mesh`` fails closed: motrixsim-core 1.0.0 exposes no mesh
   vertex/face introspection (only name/AABB), so a mesh descriptor cannot be
   built without silently changing the collision world. ``Shape.Plane``
   (finite) and ``Shape.Sdf`` have no contract equivalent and likewise fail
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from unisim.ray_query import RayCaster
 
 # MotrixSim Shape -> MuJoCo mjtGeom code (the shared descriptor build keys on
-# the MuJoCo numbering). Verified against motrixsim-core 0.10.1.
+# the MuJoCo numbering). Verified against motrixsim-core 1.0.0.
 _MOTRIX_SHAPE_TO_MJ_CODE = {
     "InfinitePlane": 0,
     "HField": 1,
@@ -65,7 +65,7 @@ _MOTRIX_SHAPE_TO_MJ_CODE = {
 }
 
 _MOTRIX_UNSUPPORTED_SHAPES = {
-    "Mesh": "motrixsim-core 0.10.1 exposes no mesh vertex/face introspection "
+    "Mesh": "motrixsim-core 1.0.0 exposes no mesh vertex/face introspection "
     "(only mesh_name/AABB), so a collision descriptor cannot be built without "
     "changing the collision world",
     "Plane": "MotrixSim finite planes have no contract equivalent; the contract "
@@ -81,9 +81,8 @@ def _import_motrixsim() -> Any:
         import motrixsim
     except ImportError as error:
         raise OptionalDependencyError(
-            "uniray.backends.motrix requires the optional dependency 'motrixsim-core==0.10.1', "
-            "which is not installed; it ships cp310-only wheels, so install the "
-            "'uni-ray[motrix]' extra in a Python 3.10 environment (see docs/backends.md)"
+            "uniray.backends.motrix requires the optional dependency 'motrixsim-core==1.0.0', "
+            "which is not installed; install the 'uniray[motrix]' extra (see docs/backends.md)"
         ) from error
     return motrixsim
 

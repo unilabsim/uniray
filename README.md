@@ -42,14 +42,16 @@ lifecycle: `materialize` → `update_pose` → `trace` → `close`.
 | :--- | :--- |
 | 🦾 MuJoCo `MjModel` (mjbatch) | `uniray.backends.mjbatch.build_collision_description`, `rebuild_caster_from_model` |
 | 🚀 mujoco-warp | `uniray.backends.mjwarp.build_collision_description`, `create_ray_caster`, `rebuild_caster_from_mjwarp` |
-| 🔷 MotrixSim | `uniray.backends.motrix.build_collision_description` (cp310-only wheels) |
+| 🔷 MotrixSim | `uniray.backends.motrix.build_collision_description` |
 
 Capability details per profile are in [docs/backends.md](docs/backends.md).
 
 ## 📦 Install
 
+Requires Python `>=3.11,<3.14`.
+
 ```bash
-uv sync --extra warp --extra mujoco   # or just `uv sync` (dev group includes both)
+uv sync --extra warp --extra mujoco   # or just `uv sync` (dev group includes warp, mujoco, and motrix)
 ```
 
 Local development uses the `third_party/unisim` Git submodule
