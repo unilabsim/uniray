@@ -5,6 +5,7 @@
 - **Breaking:** made the ray caster GPU-resident and tensor-only. Removed NumPy `update_pose()`, `update_geometry()`, `trace()`, host result buffers, and the host capability flags; the public runtime is `bind_pose_layout()` / `update_pose_tensor()` / `update_geometry_tensor()` / `trace_tensor()`.
 - Migrated to UniSim's neutral perception names and package paths: `GeomType`, `MeshDescription`, `PoseTensorView`, `SiteFrameDescription`, `geom_type`, and `unisim.perception.ray_query`.
 - Kept `RayGeometryState` only as a cold-path descriptor; runtime geometry updates use `RayGeometryTensorView` on the caller's device and stream.
+- Raised the runtime dependency to `unisim-core>=2.10.0` for the tensor-only ray-query contract.
 - Raised the `mujoco` extra and dev floor to `mujoco>=4.1.0` and relaxed `motrixsim-core` to `>=1.0.0`, matching UniSim's current MuJoCo and MotrixSim baselines; the dev-only `mujoco-warp` pin moves to `~=4.1.0` to match MuJoCo 4.1.
 - Raised `requires-python` to `>=3.11,<3.14` and removed the Python 3.10 classifier (Motphys/UniLab#2722). Ruff and mypy target Python 3.11, and CI tests on Python 3.11.
 - Updated the `motrix` extra from `motrixsim-core==0.10.1` (cp310-only wheels) to `motrixsim-core==1.0.0` and added it to the default dev group so CI exercises the MotrixSim profile.
