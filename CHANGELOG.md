@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Raised `requires-python` to `>=3.11,<3.14` and removed the Python 3.10 classifier (Motphys/UniLab#2722). Ruff and mypy target Python 3.11, and CI tests on Python 3.11.
+- Updated the `motrix` extra from `motrixsim-core==0.10.1` (cp310-only wheels) to `motrixsim-core==1.0.0` and added it to the default dev group so CI exercises the MotrixSim profile.
+
 ## 0.1.1 - 2026-10-31
 
 - Renamed the Python namespace and import package to `uniray`, including the source directory, build module, workflows, tests, examples, and documentation.

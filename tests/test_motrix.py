@@ -10,8 +10,8 @@ triangulation against the SDK's compiled ``height_matrix``, the consumer
 link-pose -> update_pose mapping, and the fail-closed surface (mesh geoms,
 finite planes/SDF, device output, dynamic geometry).
 
-The whole module skips when motrixsim-core is absent (it ships cp310-only
-wheels; the default CI env stays green).
+The whole module skips when motrixsim-core is absent (the default dev group
+installs it so CI exercises the MotrixSim profile).
 """
 
 from __future__ import annotations
