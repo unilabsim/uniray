@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import numpy as np
 import pytest
 import torch
@@ -32,16 +34,16 @@ def _scene() -> RaySceneDescription:
     )
 
 
-def _prepare(caster):
+def _prepare(caster, device: str = "cpu"):
     scene = _scene()
     caster.materialize(scene)
     caster.bind_pose_layout(scene.body_names)
     caster.update_pose_tensor(
         PoseTensorView(
             body_names=scene.body_names,
-            pos_w=torch.zeros((2, 1, 3)),
+            pos_w=torch.zeros((2, 1, 3), device=device),
             quat_w=torch.broadcast_to(
-                torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=torch.float32),
+                torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=torch.float32, device=device),
                 (2, 1, 4),
             ).contiguous(),
         )
@@ -69,6 +71,71 @@ def test_tensor_geometry_without_hidden_copy() -> None:
     )
     torch.testing.assert_close(result.distance, torch.tensor([[2.5], [2.0]]))
     caster.close()
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda:0",
+            marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required"),
+        ),
+    ],
+)
+def test_geometry_refit_can_be_deferred_to_pose_update(
+    device: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    caster = uniray.create_ray_caster(num_envs=2, num_rays=1, device=device)
+    try:
+        _prepare(caster, device)
+        refit_calls = 0
+        original_refit = caster._refit_bvh
+
+        def counted_refit() -> None:
+            nonlocal refit_calls
+            refit_calls += 1
+            original_refit()
+
+        monkeypatch.setattr(caster, "_refit_bvh", counted_refit)
+        geometry = RayGeometryTensorView(
+            geom_sizes=torch.tensor([[[0.5, 0.0, 0.0]], [[1.0, 0.0, 0.0]]], device=device),
+            geom_local_pos=torch.zeros((2, 1, 3), device=device),
+            geom_local_quat=torch.tensor(
+                [[[1.0, 0.0, 0.0, 0.0]]] * 2, dtype=torch.float32, device=device
+            ),
+            geom_enabled=torch.ones((2, 1), dtype=torch.bool, device=device),
+            geom_mesh_ids=torch.full((2, 1), -1, dtype=torch.int32, device=device),
+        )
+        pos = torch.zeros((2, 1, 3), device=device)
+        pos[:, 0, 2] = 2.0
+        quat = torch.zeros((2, 1, 4), device=device)
+        quat[..., 0] = 1.0
+        pose = PoseTensorView(caster._scene.body_names, pos, quat)
+        origins = torch.tensor([[[0.0, 0.0, 5.0]]] * 2, device=device)
+        directions = torch.tensor([[[0.0, 0.0, -1.0]]] * 2, device=device)
+        expected = torch.tensor([[2.5], [2.0]], device=device)
+
+        stream = torch.cuda.Stream(device=device) if device == "cuda:0" else None
+        stream_context = torch.cuda.stream(stream) if stream is not None else nullcontext()
+        with stream_context:
+            caster.update_geometry_tensor(geometry, refit=False)
+            assert refit_calls == 0
+            caster.update_pose_tensor(pose)
+            assert refit_calls == 1
+            result = caster.trace_tensor(origins, directions, 10.0)
+        if stream is not None:
+            stream.synchronize()
+        torch.testing.assert_close(result.distance, expected)
+
+        caster.update_geometry_tensor(geometry)
+        assert refit_calls == 2
+        default_result = caster.trace_tensor(origins, directions, 10.0)
+        if device == "cuda:0":
+            torch.cuda.synchronize()
+        torch.testing.assert_close(default_result.distance, expected)
+    finally:
+        caster.close()
 
 
 def test_dynamic_geometry_selects_immutable_mesh_assets() -> None:

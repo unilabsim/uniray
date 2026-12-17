@@ -171,6 +171,18 @@ model.geom_size[geom_id] = [0.5, 0.4, 0.3]
 rebuild_caster_from_model(caster, model)
 ```
 
+Warp 后端上，如果调用方总是在更新几何后立即更新位姿，可以避免一次重复的 BVH refit：
+
+```python
+caster.update_geometry_tensor(geometry, refit=False)
+caster.update_pose_tensor(pose)  # 默认在这里完成延后的 refit。
+result = caster.trace_tensor(origins, directions, max_distance=10.0)
+```
+
+只有明确知道后续位姿更新会在下一次 trace 前执行 refit 时，才能传入 `refit=False`。
+几何、位姿和 trace 工作仍在调用方当前 stream 上按序执行；省略 `refit` 时保持默认的立即
+refit 行为。
+
 ## 文档与示例
 
 - [原生 Metal 架构、HIP 后端与 CUDA 评估](docs/native-backends.md)

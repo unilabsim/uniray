@@ -502,8 +502,10 @@ class WarpRayCaster(RayCaster):
         self._tensor_quat = self._tensor_quat_wp._tensor
         assert scene is not None
 
-    def update_geometry_tensor(self, geometry: RayGeometryTensorView) -> None:
-        """Alias a full-batch Torch geometry view and refresh broad-phase state."""
+    def update_geometry_tensor(
+        self, geometry: RayGeometryTensorView, *, refit: bool = True
+    ) -> None:
+        """Alias a Torch geometry view, optionally deferring refit to the next pose update."""
         import torch
 
         self._require_open()
@@ -580,7 +582,8 @@ class WarpRayCaster(RayCaster):
                 device=self._device,
             )
             self._refresh_tensor_poses_all_rows()
-            self._refit_bvh()
+            if refit:
+                self._refit_bvh()
         self._tensor_geometry = values
 
     def trace_tensor(

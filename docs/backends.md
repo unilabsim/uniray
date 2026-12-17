@@ -131,6 +131,13 @@ ordering. There is no NumPy pose-update or host-readback alternative. Backend
 producers pass public tracked-body views only; `MjData`, `mujoco_warp.Data`,
 Warp arrays, pointers, and streams never cross the ray-query boundary.
 
+For dynamic geometry on the Warp backend,
+`update_geometry_tensor(geometry, refit=False)` skips only that call's BVH
+refit. Use it only when you know that the immediately following
+`update_pose_tensor` will perform its default refit before the next trace.
+Geometry/AABB writes, the pose refresh, and that refit remain ordered on the
+caller's stream. Omitting `refit` preserves the immediate-refit behavior.
+
 ## MotrixSim profile (#301)
 
 `motrixsim-core>=1.0.0` publishes cp311–cp313 wheels and is installed by both

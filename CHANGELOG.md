@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added `refit=False` to the Warp backend's `update_geometry_tensor` for callers that follow geometry updates with `update_pose_tensor`, avoiding a duplicate BVH refit on the caller stream. The default immediate refit is unchanged; defer only when a later pose update will refit before the next trace (unilabsim/uniray#25).
+
 ## 0.3.0 - 2026-12-15
 
 - Added an opt-in NVIDIA OptiX backend with hardware triangle GAS traversal, analytic intersection programs, per-environment TLAS refit, dynamic geometry, static filters, rich Torch outputs, and caller-stream execution.
