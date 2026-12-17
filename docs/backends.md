@@ -138,6 +138,23 @@ refit. Use it only when you know that the immediately following
 Geometry/AABB writes, the pose refresh, and that refit remain ordered on the
 caller's stream. Omitting `refit` preserves the immediate-refit behavior.
 
+### CUDA graph capture
+
+On CUDA, a warmed-up fixed-shape sequence of `update_geometry_tensor`,
+`update_pose_tensor`, and `trace_tensor` can be captured with
+`torch.cuda.graph`. Pose/AABB updates, BVH refit, traversal, and output writes
+are recorded on the capture stream and replay without host synchronization.
+Torch/Warp aliases are forward-only and non-owning, so releasing their temporary
+Python wrappers does not free device storage during capture. The kernels do not
+provide autograd or Warp adjoint support.
+
+Warm up the complete sequence before capture to materialize Warp kernels and
+caster output profiles. Replay reads the captured tensor addresses and reuses
+the same caster-owned outputs; update input contents in place rather than
+replacing tensors. Shapes, output options, filters, and Python scalar arguments
+are fixed by capture. `materialize`, `rebuild`, and `close` remain cold-path
+operations and must not be captured.
+
 ## MotrixSim profile (#301)
 
 `motrixsim-core>=1.0.0` publishes cp311–cp313 wheels and is installed by both

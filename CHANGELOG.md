@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Made fixed-shape Warp geometry, pose, and trace sequences safe for CUDA graph capture and replay by using forward-only, non-owning Torch aliases. This prevents Warp-owned gradient storage from being allocated or freed during capture while preserving eager ray results and output reuse (unilabsim/uniray#27).
 - Added `refit=False` to the Warp backend's `update_geometry_tensor` for callers that follow geometry updates with `update_pose_tensor`, avoiding a duplicate BVH refit on the caller stream. The default immediate refit is unchanged; defer only when a later pose update will refit before the next trace (unilabsim/uniray#25).
 
 ## 0.3.0 - 2026-12-15

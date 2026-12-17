@@ -87,6 +87,11 @@ def _default_device() -> str:
     return "cuda:0" if wp.get_cuda_device_count() > 0 else "cpu"
 
 
+def _torch_warp_alias(tensor: Any, dtype: Any) -> wp.array:
+    """Alias forward-only Torch storage without allocating Warp gradient state."""
+    return wp.from_torch(tensor, dtype=dtype, requires_grad=False)
+
+
 def _torch_int64_view(tensor: Any) -> wp.array:
     """Alias a contiguous public int64 ID tensor without copying."""
     if not _LITTLE_ENDIAN:
@@ -479,8 +484,8 @@ class WarpRayCaster(RayCaster):
         )
         self._tensor_pos = pos
         self._tensor_quat = quat
-        self._tensor_pos_wp = wp.from_torch(pos, dtype=wp.float32)
-        self._tensor_quat_wp = wp.from_torch(quat, dtype=wp.float32)
+        self._tensor_pos_wp = _torch_warp_alias(pos, dtype=wp.float32)
+        self._tensor_quat_wp = _torch_warp_alias(quat, dtype=wp.float32)
         with _torch_caller_stream_scope(torch, bound_device, self._device_obj):
             wp.launch(
                 write_body_poses_from_tensors_kernel,
@@ -625,14 +630,14 @@ class WarpRayCaster(RayCaster):
             if rows.shape[0]:
                 ray_origins = origins.unsqueeze(0) if shared else origins
                 ray_directions = directions.unsqueeze(0) if shared else directions
-                origins_wp = wp.from_torch(ray_origins, dtype=wp.vec3)
-                directions_wp = wp.from_torch(ray_directions, dtype=wp.vec3)
+                origins_wp = _torch_warp_alias(ray_origins, dtype=wp.vec3)
+                directions_wp = _torch_warp_alias(ray_directions, dtype=wp.vec3)
             else:
                 origins_wp = self._empty3d_float32
                 directions_wp = self._empty3d_float32
             rows_wp = _torch_int64_view(rows)
-            distances_wp = wp.from_torch(result.distance, dtype=wp.float32)
-            hits_wp = wp.from_torch(result.hit, dtype=wp.bool)
+            distances_wp = _torch_warp_alias(result.distance, dtype=wp.float32)
+            hits_wp = _torch_warp_alias(result.hit, dtype=wp.bool)
             if result.geom_id is None:
                 if self._tensor_hit_geoms is None:
                     self._tensor_hit_geoms = torch.empty(
@@ -641,19 +646,19 @@ class WarpRayCaster(RayCaster):
                 hit_geoms_tensor = self._tensor_hit_geoms[: rows.shape[0]]
             else:
                 hit_geoms_tensor = result.geom_id
-            hit_geoms_wp = wp.from_torch(hit_geoms_tensor, dtype=wp.int32)
+            hit_geoms_wp = _torch_warp_alias(hit_geoms_tensor, dtype=wp.int32)
             hit_points_wp = (
-                wp.from_torch(result.hit_point, dtype=wp.float32)
+                _torch_warp_alias(result.hit_point, dtype=wp.float32)
                 if result.hit_point is not None
                 else self._empty3d_float32
             )
             body_ids_wp = (
-                wp.from_torch(result.body_id, dtype=wp.int32)
+                _torch_warp_alias(result.body_id, dtype=wp.int32)
                 if result.body_id is not None
                 else self._empty2d_int32
             )
             normals_wp = (
-                wp.from_torch(result.normal, dtype=wp.float32)
+                _torch_warp_alias(result.normal, dtype=wp.float32)
                 if result.normal is not None
                 else self._empty3d_float32
             )
@@ -1075,11 +1080,11 @@ class WarpRayCaster(RayCaster):
         mesh_ids: Any,
     ) -> tuple[wp.array, wp.array, wp.array, wp.array, wp.array]:
         return (
-            wp.from_torch(sizes, dtype=wp.vec3),
-            wp.from_torch(local_pos, dtype=wp.vec3),
-            wp.from_torch(local_quat, dtype=wp.vec4),
-            wp.from_torch(enabled, dtype=wp.bool),
-            wp.from_torch(mesh_ids, dtype=wp.int32),
+            _torch_warp_alias(sizes, dtype=wp.vec3),
+            _torch_warp_alias(local_pos, dtype=wp.vec3),
+            _torch_warp_alias(local_quat, dtype=wp.vec4),
+            _torch_warp_alias(enabled, dtype=wp.bool),
+            _torch_warp_alias(mesh_ids, dtype=wp.int32),
         )
 
 
