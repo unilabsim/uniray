@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 - 2026-12-18
 
+- Relaxed the `unisim-core` floor to `>=2.11.0,<3.0.0` so UniLab can adopt unisim-core 2.12.x (tactile contract) without a UniRay release per minor; the ray-query contract UniRay builds against is unchanged in 2.12.0.
+- Relaxed `build-system.requires` to `uv_build>=0.12.1`: the `<0.13` ceiling only resolved because uv injected the running uv as the build backend, which uv 0.14.0 no longer does; the `--no-index` install checks in the release workflow would otherwise fail to resolve the build backend.
+
+## 0.3.1 - 2026-12-18
+
+- Added a native AMD ROCm HIP backend selected by `backend="hip"` (Linux ROCm PyTorch and HIPRTC), with a stackless two-level GPU BVH, parallel BVH refit, optimized analytic and mesh traversal, `uniray` CLI support, and HIP correctness tests and benchmarks (unilabsim/uniray#24).
 - Made fixed-shape Warp geometry, pose, and trace sequences safe for CUDA graph capture and replay by using forward-only, non-owning Torch aliases. This prevents Warp-owned gradient storage from being allocated or freed during capture while preserving eager ray results and output reuse (unilabsim/uniray#27).
 - Added `refit=False` to the Warp backend's `update_geometry_tensor` for callers that follow geometry updates with `update_pose_tensor`, avoiding a duplicate BVH refit on the caller stream. The default immediate refit is unchanged; defer only when a later pose update will refit before the next trace (unilabsim/uniray#25).
 

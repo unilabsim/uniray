@@ -64,7 +64,7 @@ def test_info_command_is_json_and_does_not_build(
     monkeypatch.setattr(native, "_LOAD_INFO", {})
     assert cli.main(["info"]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["uniray_version"] == "0.3.0"
+    assert report["uniray_version"] == "0.3.1"
     assert report["metal"]["loaded"] == {}
     assert Path(report["metal"]["cache_directory"]).is_absolute()
 
