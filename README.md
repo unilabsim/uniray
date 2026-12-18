@@ -187,6 +187,19 @@ model.geom_size[geom_id] = [0.5, 0.4, 0.3]
 rebuild_caster_from_model(caster, model)
 ```
 
+On the Warp backend, a caller that updates geometry immediately before poses
+can avoid a duplicate BVH refit:
+
+```python
+caster.update_geometry_tensor(geometry, refit=False)
+caster.update_pose_tensor(pose)  # Performs the deferred refit by default.
+result = caster.trace_tensor(origins, directions, max_distance=10.0)
+```
+
+Pass `refit=False` only when you know that a subsequent pose update will refit
+before the next trace. Geometry, pose, and trace work stays ordered on the
+caller's current stream. Omitting `refit` keeps the default immediate refit.
+
 ## Documentation and example
 
 - [Native Metal architecture, HIP runtime, and CUDA evaluation](docs/native-backends.md)
