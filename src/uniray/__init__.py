@@ -15,7 +15,7 @@ from unisim.errors import OptionalDependencyError
 if TYPE_CHECKING:
     from unisim.perception.ray_query import RayCaster
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 #: The UniSim perception contract version this package was built against
 #: (#632): the ``RayCaster`` interface, the descriptors it consumes, and the
