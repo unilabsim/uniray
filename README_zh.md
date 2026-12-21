@@ -209,7 +209,7 @@ make check
 
 ## 许可证
 
-[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)。第三方归属见
+[MITNC-1.0](LICENSE)（MIT + NO CLAUDE）。第三方归属见
 [NOTICE](NOTICE)，包括 [MuJoCo-LiDAR](https://github.com/discoverse-dev/MuJoCo-LiDAR)
 （MIT）；`src/uniray/backends/warp/geometry.py` 与 `src/uniray/backends/warp/kernels.py`
 中的光线-图元求交与 BVH/AABB 追踪 kernel 即改编自该项目。

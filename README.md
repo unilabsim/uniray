@@ -225,7 +225,7 @@ make check
 
 ## License
 
-[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). See
+[MITNC-1.0](LICENSE) (MIT + NO CLAUDE). See
 [NOTICE](NOTICE) for third-party attributions, including
 [MuJoCo-LiDAR](https://github.com/discoverse-dev/MuJoCo-LiDAR) (MIT), from
 which the ray-primitive intersections and BVH/AABB trace kernels in

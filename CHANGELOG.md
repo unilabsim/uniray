@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Relicensed from Apache-2.0 to MITNC-1.0 (MIT + NO CLAUDE; SPDX `LicenseRef-MITNC-1.0`). The root `LICENSE` now carries the license text and ships in the wheel and sdist together with `NOTICE`; third-party attributions are unchanged.
+
 ## 0.3.2 - 2026-12-18
 
 - Relaxed the `unisim-core` floor to `>=2.11.0,<3.0.0` so UniLab can adopt unisim-core 2.12.x (tactile contract) without a UniRay release per minor; the ray-query contract UniRay builds against is unchanged in 2.12.0.
