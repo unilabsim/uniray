@@ -277,9 +277,9 @@ extern "C" __global__ void trace_rays(
   uint ray = output % params.num_rays;
   // A full wave follows the same shared ray across adjacent environments.
   // Leave partial batches in row-major order.
-  if (params.shared_rays && (count / params.num_rays) % 32 == 0 && params.num_meshes) {
-    uint group = output / 32;
-    row = (group / params.num_rays) * 32 + output % 32;
+  if (params.shared_rays && (count / params.num_rays) % 64 == 0 && params.num_meshes) {
+    uint group = output / 64;
+    row = (group / params.num_rays) * 64 + output % 64;
     ray = group % params.num_rays;
     output = row * params.num_rays + ray;
   }
