@@ -138,6 +138,76 @@ def test_geometry_refit_can_be_deferred_to_pose_update(
         caster.close()
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="需要 CUDA Graph")
+@pytest.mark.parametrize(("geoms", "rays"), [(1, 1), (58, 1024)])
+def test_independent_graph_replays_geometry_pose_and_rays(geoms: int, rays: int) -> None:
+    """独立的 Torch Graph 没有模拟器预先绑定的 Warp stream。"""
+    device = "cuda:0"
+    caster = uniray.create_ray_caster(num_envs=2, num_rays=rays, device=device)
+    try:
+        # 同时覆盖小场景及稠密相机建树。额外的球沿 x 轴均匀排布。
+        offsets = np.zeros((geoms, 3))
+        offsets[:, 0] = np.arange(geoms) * 3.0
+        scene = RaySceneDescription(
+            num_bodies=1,
+            geom_types=("sphere",) * geoms,
+            geom_sizes=np.tile([0.5, 0.0, 0.0], (geoms, 1)),
+            geom_local_pos=offsets,
+            geom_local_quat=np.tile([1.0, 0.0, 0.0, 0.0], (geoms, 1)),
+            geom_body_ids=np.zeros(geoms, dtype=np.intp),
+            body_names=("body",),
+        )
+        caster.materialize(scene)
+        caster.bind_pose_layout(scene.body_names)
+        centers = torch.zeros((2, 1, 3), device=device)
+        quat = torch.zeros((2, 1, 4), device=device)
+        quat[..., 0] = 1
+        pose = PoseTensorView(scene.body_names, centers, quat)
+        sizes = torch.zeros((2, geoms, 3), device=device)
+        sizes[..., 0] = 0.5
+        geometry = RayGeometryTensorView(
+            geom_sizes=sizes,
+            geom_local_pos=torch.tensor(offsets, device=device, dtype=torch.float32).repeat(
+                2, 1, 1
+            ),
+            geom_local_quat=quat.repeat(1, geoms, 1),
+            geom_enabled=torch.ones((2, geoms), dtype=torch.bool, device=device),
+            geom_mesh_ids=torch.full((2, geoms), -1, dtype=torch.int32, device=device),
+        )
+        origins = torch.tensor([[[0.0, 0.0, 5.0]]] * 2, device=device)
+        directions = torch.tensor([[[0.0, 0.0, -1.0]]] * 2, device=device)
+
+        origins = origins.repeat(1, rays, 1)
+        origins[:, :, 0] = (torch.arange(rays, device=device) % geoms) * 3.0
+        directions = directions.repeat(1, rays, 1)
+
+        def render() -> torch.Tensor:
+            caster.update_geometry_tensor(geometry, refit=False)
+            caster.update_pose_tensor(pose)
+            return caster.trace_tensor(origins, directions, 10.0).distance.clone()
+
+        stream = torch.cuda.Stream(device=device)
+        stream.wait_stream(torch.cuda.current_stream(device))
+        with torch.cuda.stream(stream):
+            render()
+        torch.cuda.current_stream(device).wait_stream(stream)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            result = render()
+        for height, radius, z in ((1.0, 0.5, 5.0), (1.0, 1.0, 5.0), (2.0, 0.5, 6.5)):
+            centers[0, 0, 2] = height
+            sizes[0, 0, 0] = radius
+            origins[0, 0, 2] = z
+            graph.replay()
+            expected = torch.full((2, rays), 4.5, device=device)
+            expected[0, :] = 5.0 - height - 0.5
+            expected[0, ::geoms] = 5.0 - height - radius
+            expected[0, 0] = z - height - radius
+            torch.testing.assert_close(result, expected)
+    finally:
+        caster.close()
+
+
 def test_dynamic_geometry_selects_immutable_mesh_assets() -> None:
     points = np.array(
         [
