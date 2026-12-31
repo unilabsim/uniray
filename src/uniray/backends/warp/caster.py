@@ -48,6 +48,7 @@ from .kernels import (
     fill_empty_trace_kernel,
     trace_rays_batch_bvh_kernel,
     trace_rays_batch_bvh_normal_kernel,
+    trace_rays_batch_bvh_primitive_kernel,
     update_aabbs_batch_kernel,
     write_body_poses_from_tensors_kernel,
     write_env_map_and_validate_ids_kernel,
@@ -108,6 +109,20 @@ def _torch_int64_view(tensor: Any) -> wp.array:
     return view
 
 
+_torch_stream_cache: dict[tuple[int, int], Any] = {}
+
+
+def _torch_stream_wrapper(torch: Any, device: str, warp_device: wp.Device) -> Any:
+    """Return one strong Warp wrapper for each Torch CUDA stream."""
+    caller = torch.cuda.current_stream(device)
+    key = (int(caller.device.index), int(caller.cuda_stream))
+    stream = _torch_stream_cache.get(key)
+    if stream is None:
+        stream = wp.Stream(device=warp_device, cuda_stream=key[1])
+        _torch_stream_cache[key] = stream
+    return stream
+
+
 @contextmanager
 def _torch_caller_stream_scope(torch: Any, device: str, warp_device: wp.Device) -> Any:
     """Launch Warp work on Torch's current stream without host synchronization."""
@@ -121,15 +136,14 @@ def _torch_caller_stream_scope(torch: Any, device: str, warp_device: wp.Device) 
             yield
         return
 
-    caller = torch.cuda.current_stream(device)
-    stream = wp.Stream(device=warp_device, cuda_stream=int(caller.cuda_stream))
-    try:
-        with wp.ScopedStream(stream, sync_enter=False):
-            yield
-    finally:
-        # The caller owns the underlying CUDA stream; this only unregisters Warp's
-        # temporary external-stream wrapper after all launches have been enqueued.
-        stream.__del__()
+    # 只有模拟器已绑定同一条流时才复用它。独立的 learner Graph 也会
+    # 进入捕获状态，但此时 Warp 默认流上的工作不会被 Torch 录入。
+    if wp.get_stream(warp_device).cuda_stream == torch.cuda.current_stream(device).cuda_stream:
+        yield
+        return
+    stream = _torch_stream_wrapper(torch, device, warp_device)
+    with wp.ScopedStream(stream, sync_enter=False):
+        yield
 
 
 def _has_non_overlapping_strides(shape: tuple[int, ...], strides: tuple[int, ...]) -> bool:
@@ -346,6 +360,12 @@ class WarpRayCaster(RayCaster):
 
         num_geoms = scene.num_geoms
         self._scene = scene
+        # 几何类型由静态场景绑定；动态尺寸、姿态和过滤器都不改变类型。
+        self._distance_kernel = (
+            trace_rays_batch_bvh_kernel
+            if GeomType.MESH in scene.geom_types
+            else trace_rays_batch_bvh_primitive_kernel
+        )
         self._num_bodies = scene.num_bodies
         self._num_geoms = num_geoms
         self._filter_masks.clear()
@@ -429,11 +449,23 @@ class WarpRayCaster(RayCaster):
             self._aabb_uppers_dev = wp.zeros(num_envs * num_geoms, dtype=wp.vec3, device=device)
             groups = np.repeat(np.arange(num_envs, dtype=np.int32), num_geoms)
             groups_dev = wp.array(groups, dtype=wp.int32, device=device)
-            self._bvh = wp.Bvh(self._aabb_lowers_dev, self._aabb_uppers_dev, groups=groups_dev)
-            # Bind the identity poses the contract specifies for a freshly
-            # materialized scene, then build the BVH once.
+            # 建树前先计算初始姿态的真实 AABB，避免先对全零边界建树再重建。
             self._refresh_tensor_poses_all_rows()
-            self._bvh.rebuild()
+            # 密集相机在小型基本体场景中会反复查询同一棵树。只在冷启动
+            # 使用 SAH 和较宽的叶节点；后续 pose 和 geometry 仍完整 refit。
+            dense_primitives = (
+                self._device_obj.is_cuda
+                and self._num_rays >= 1024
+                and 32 <= num_geoms <= 128
+                and GeomType.MESH not in scene.geom_types
+            )
+            self._bvh = wp.Bvh(
+                self._aabb_lowers_dev,
+                self._aabb_uppers_dev,
+                groups=groups_dev,
+                constructor="sah" if dense_primitives else None,
+                leaf_size=16 if dense_primitives else 1,
+            )
 
     def bind_pose_layout(self, body_names: Sequence[str]) -> None:
         """Bind the exact public dynamic-body order on the cold path."""
@@ -706,9 +738,7 @@ class WarpRayCaster(RayCaster):
             else:
                 assert self._bvh is not None
                 trace_kernel = (
-                    trace_rays_batch_bvh_normal_kernel
-                    if request.normal
-                    else trace_rays_batch_bvh_kernel
+                    trace_rays_batch_bvh_normal_kernel if request.normal else self._distance_kernel
                 )
                 wp.launch(
                     trace_kernel,
